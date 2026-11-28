@@ -130,7 +130,10 @@ def crash_log(*, startup: bool = False) -> list[str]:
     oldest = datetime.now() - timedelta(days=_FIRST_LOOK_DAYS)
 
     def emit(kind, severity, summary, detail, stamp, sig):
-        digest = hashlib.sha1(f"{stamp}|{kind}|{detail[:4000]}".encode()).hexdigest()[:16]
+        # A dedupe key for events already reported, not a security check. Same
+        # digest as before, so events recorded earlier still match.
+        digest = hashlib.sha1(f"{stamp}|{kind}|{detail[:4000]}".encode(),
+                              usedforsecurity=False).hexdigest()[:16]
         if digest in seen:
             return
         seen.append(digest)
