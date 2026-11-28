@@ -1,0 +1,25 @@
+# Dependabot: weekly pull requests that bump pinned versions, grouped so it's
+# one PR per ecosystem rather than a flood. Security fixes still arrive as soon
+# as an advisory is published (that part is switched on in repo Settings).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    target-branch: beta
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    target-branch: beta
+    groups:
+      python: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directories: [/nexus-relay, /sync-hub]
+    schedule: { interval: weekly, day: monday }
+    target-branch: beta
+    groups:
+      workers: { patterns: ["*"] }

@@ -1,0 +1,210 @@
+name: Security checks
+
+# **This repo is public**, so every push is read by the whole internet the
+# moment it lands. These checks run on every push to every branch, on every
+# pull request, every Monday, and by hand. The release build (build.yml) runs
+# the two secret scanners again and refuses to build if either finds anything.
+#
+#   secrets        gitleaks over the ENTIRE history of every branch (a secret
+#                  deleted in a later commit is still public), plus TruffleHog,
+#                  which also tries found credentials against their services.
+#   codeql         GitHub's code analysis: Python, the two TypeScript Workers,
+#                  and these workflow files.
+#   dependencies   known vulnerabilities in the locked Python packages (pip-audit
+#                  on uv.lock) and in both Workers' npm lockfiles.
+#   workflows      zizmor: injection, over-broad permissions and unsafe triggers
+#                  in .github/workflows.
+#   python-sast    Bandit: risky Python patterns (shell=True, pickle, weak hashes).
+#   dependency-review   pull requests only: blocks a PR that adds a vulnerable
+#                  dependency.
+#   scorecard      OpenSSF Scorecard for the repo's overall hygiene (default
+#                  branch, weekly).
+#
+# Findings from CodeQL, zizmor, Bandit and Scorecard show under the repo's
+# Security tab → Code scanning. A false positive in the secret scan goes in
+# .gitleaks.toml, narrowly, with a comment saying why it isn't a secret.
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 9 * * 1"   # Mondays 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0              # every commit, or history isn't scanned
+          persist-credentials: false
+
+      - name: Fetch every branch
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+
+      # Pinned release, checked against gitleaks' published SHA-256.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -sSfLO "${base}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          sudo install -m 755 gitleaks /usr/local/bin/gitleaks
+
+      - name: gitleaks (full history, all branches)
+        run: gitleaks git . --config .gitleaks.toml --log-opts="--all" --redact --no-banner --exit-code 1
+
+      - name: TruffleHog (full history, all branches)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/trufflesecurity/trufflehog:3.100.1 \
+            git file:///repo --results=verified,unknown --fail --no-update
+
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0   # exact: setup-uv publishes no moving v10 tag
+
+      # Audits exactly what uv.lock pins (all groups, hashes included), without
+      # installing anything. To accept a specific advisory that can't be fixed
+      # yet, add `--ignore-vuln <ID>` here with a comment and a date.
+      - name: pip-audit (Python, uv.lock)
+        run: |
+          uv export --frozen --all-groups --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --disable-pip --require-hashes --progress-spinner off -r "$RUNNER_TEMP/requirements.txt"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # Reads the lockfiles only; nothing is installed or run.
+      - name: npm audit (nexus-relay)
+        working-directory: nexus-relay
+        run: npm audit --package-lock-only --audit-level=moderate
+
+      - name: npm audit (sync-hub)
+        working-directory: sync-hub
+        if: ${{ hashFiles('sync-hub/package-lock.json') != '' }}
+        run: npm audit --package-lock-only --audit-level=moderate
+
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+      - name: zizmor
+        run: uvx zizmor@1.33.1 --format sarif .github/workflows > zizmor.sarif || true
+      - uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: zizmor.sarif
+          category: zizmor
+      - name: zizmor (fail on high severity)
+        run: uvx zizmor@1.33.1 --min-severity high .github/workflows
+
+  python-sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+      - name: Bandit
+        run: uvx --python 3.14 --from "bandit[sarif]" bandit -r app tools scripts main.py -f sarif -o bandit.sarif --exit-zero
+      - uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
+      - name: Bandit (fail on high severity, high confidence)
+        run: uvx --python 3.14 bandit -r app tools scripts main.py -lll -iii -q
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
+  scorecard:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write          # publishes the result to the public Scorecard API
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: scorecard.sarif
+          category: scorecard
