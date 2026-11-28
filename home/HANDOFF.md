@@ -9,9 +9,9 @@ Once built, running it is `home/OPERATIONS.md`.
 
 ## Getting the code
 
-The pit repo is `https://github.com/Breakaway-3937/Pit_Display` (private).
-The sync work is on the **`beta`** branch (the future line; `main` stays the stable build) until it's merged into `main`;
-check out whichever holds `app/db/sync/`. Keep this checkout beside the home
+The pit repo is `https://github.com/Breakaway-3937/Pit_Display` (public).
+The sync work was built on the **`beta`** branch and merged into **`main`** on 2026-11-28. Work happens on `main` now; `beta` was retired (tag `beta-archived-2026-11-28` marks where it ended) and can be recreated from `main` when a separate line is needed.
+Check out `main` (it holds `app/db/sync/`). Keep this checkout beside the home
 project and **import from it** rather than copying files (see M3): the pit
 repo owns the formats. Python **3.14+** (the bundle reader uses the standard
 library's `compression.zstd`), `uv` recommended.

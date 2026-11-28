@@ -11,7 +11,7 @@ never holds the server's details.
    will live, and check out the branch that has `app/db/sync/`:
    ```bash
    git clone https://github.com/Breakaway-3937/Pit_Display.git
-   cd Pit_Display && git checkout beta          # or main, once it's merged
+   cd Pit_Display && git checkout main          # beta retired 2026-11-28; recreate from main when needed
    ```
 2. Install Python 3.14+ and `uv`. For M6, Ollama with at least one model pulled.
 3. Carry `secrets/sync_home_token` from the dev Mac to the home machine,

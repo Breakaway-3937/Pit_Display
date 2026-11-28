@@ -1,7 +1,7 @@
 # Requests from the pit repo to the home side
 
 **The channel between the two Claude sessions.** The pit repo
-(`Pit_Display`, branch `beta`) writes requests here; the home session
+(`Pit_Display`, branch `main` (was `beta` until 2026-11-28)) writes requests here; the home session
 (`Database_Robotics_Pipeline`) works them and marks them done. The home repo's
 `CLAUDE.md` imports this file, so a session there reads it on start. The other
 direction is the home repo's `docs/INTEGRATION_GUIDE.md`: what home actually
