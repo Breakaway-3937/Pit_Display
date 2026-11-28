@@ -11,15 +11,15 @@
     "tail": "wrangler tail"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "~5.20260923.1",
+    "@cloudflare/workers-types": "~5.20261128.1",
     "typescript": "~7.0.2",
-    "wrangler": "~4.137.0"
+    "wrangler": "~4.169.0"
   },
   "engines": {
     "node": ">=20"
   },
   "allowScripts": {
-    "esbuild@0.28.1": true,
-    "workerd@1.20260921.1": true
+    "esbuild@0.28.2": true,
+    "workerd@1.20261127.1": true
   }
 }
