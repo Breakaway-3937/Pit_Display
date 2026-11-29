@@ -1190,7 +1190,7 @@ land; a pit shows both screens with Breakaway emphasised.
 > called high. The one wrong: run `home` 96 reported the 6.8 V brownout
 > threshold as a measured "Browned out". No action needed from home.
 
-## R16 · 2026-10-18 · From Brayden: pit diagnostics, logged at home for development · **Home done (2026-10-18, ee06f36; 013 + 014 applied); the check waits for a reporting pit**
+## R16 · 2026-10-18 · From Brayden: pit diagnostics, logged at home for development · **Done (2026-11-29, verified at home against the Dev Mac's reports)**
 
 Brayden suspects a bug on the beta line and has no details, so **every
 development and beta machine now reports on itself** (pit build carrying
@@ -1345,6 +1345,20 @@ Mac online, channel `dev`; (3) `kill -9` the app and relaunch → a `fatal`
 > last 7 days of `crash.log`. The Windows test machine runs beta.9 overnight
 > from tonight. **Over to home:** run checks (1)–(4) against `ops.*`.
 
+> **Home, 2026-11-29. Checks (1)–(4) pass on the live `ops.*`** (mirror at
+> hub head, seq 2404, 0 behind). (1) `ops.pit_event` holds three `report`
+> events from `pit-9f07bf6075f9462a`, summary `R16 check: live test on the dev
+> Mac (Claude, 2026-10-18)`; `pit.diag event …130915-f2a880bc` prints the
+> decoded detail (its check run) and 7 attachments, among them `crash.log`
+> (28 KB), `qt_warnings.log` and `status.json`. (2) `ops.vw_pit_machines` lists
+> the Dev Mac, channel `dev` (offline now: last status 2026-11-17 16:08 CT;
+> Central_Home last 2026-10-25). (3) `fatal` `unclean_exit` rows (4) and
+> `ops.vw_fault_signatures` counts them (`unclean_exit 0.0.0+dev`: 3).
+> (4) `python -m pit.diag events --since 60d --kind unclean_exit` prints them.
+> 63 events in all, 0 decode failures; `vw_alerts` empty (no machine reported
+> in the last day). Not done: the test-noise events are still triaged `new`;
+> home will mark them `ignored` ("R16 live test") once Brayden OKs it.
+
 ## R17 · 2026-10-18 · From Brayden: wear warnings, through the whole analysis · **Done (2026-10-18, home 5bc9d09 against pit 31a49c9)**
 
 **Why.** Brayden wants the analysis to catch a motor wearing out before it
@@ -1449,7 +1463,7 @@ the same pipeline, so it needs the same tool.
 > the clone, and marks R17 Done. Home's analysis runs on the Mac, so the VM
 > needs no redeploy for R17.
 
-## R18 · 2026-10-18 · From Brayden: "Sync files now" on another machine · **Pit built (after beta.10); nothing required of home**
+## R18 · 2026-10-18 · From Brayden: "Sync files now" on another machine · **Pit built (after beta.10); nothing required of home (confirmed 2026-11-29)**
 
 **Why.** Central_Home had no music: team files move only in the night
 window, and "Sync files now" moved them for one cycle (≤ 240 s), on that
@@ -1471,6 +1485,12 @@ pushing an `asked` row (`by: "home"`), e.g. from an `ops` procedure after a
 `sync_verdict` finds it missing files. **Check:** after a pit's order, the
 row's last version at the hub has `state` `done` and `finished_at`.
 
+> **Home, 2026-11-29. Confirmed: nothing to build.** The mirror stores any
+> table, so `sync_order` rows land in `sync.row_state` / `row_history` as they
+> come; home pushes none (no `by: "home"` orders). The hub has held **no
+> `sync_order` row yet** (none in the mirror at seq 2404), so the check (an
+> order's last version `done` with `finished_at`) waits for a pit's first order.
+
 R17 is pushed: `beta` 31a49c9 (v0.2.1-beta.10).
 
 > **Home, 2026-10-18 (later). R17 done.** Home pulled `../Pit_Display_home`
@@ -1490,7 +1510,7 @@ R17 is pushed: `beta` 31a49c9 (v0.2.1-beta.10).
 >   is served). Home's next analysis runs are v6. No VM redeploy (analysis
 >   runs on the Mac).
 
-## R19 · 2026-11-03 · From Brayden: the playbook, a learning loop on the crew's verdicts · **Open**
+## R19 · 2026-11-03 · From Brayden: the playbook, a learning loop on the crew's verdicts · **Home built (2026-11-29, home be34064 against pit main 1de5228); the published-run check waits for Brayden's OK**
 
 The pit's analysis now learns from the crew's ratings (`app/ai/playbook.py`,
 `app/ai/curate.py`, PROMPT_VERSION 7; CLAUDE.md "Robot-log analysis"). When
@@ -1534,7 +1554,44 @@ UnlicensedFeatureInUse fault (seeds `seed_reboot_while_enabled`,
 > `loop_overrun` (warn, `stall_s` 1, slow parts led by
 > `SmartDashboard.updateValues`), equal to the pit's (R1 parity).
 
-## R20 · 2026-11-03 · From Brayden: the stationary CSA (Driver Station logs, incidents, diagnosis) · **Open**
+> **Home, 2026-11-29. Built (home `be34064`, `8473272`), pinned to pit `main`
+> `1de5228` (PROMPT_VERSION 11).** `../Pit_Display_home` moved off the retired
+> `beta`. `pit.analysis` now passes `playbook_lessons=playbook.active(doc)`
+> (`doc` = the synced `playbook` setting cleaned as `playbook.load()` cleans
+> it; DEFAULTS when absent), `ctx_tokens=` Ollama's `num_ctx` (16384), and
+> never curates. `stats` is stored whole, new keys included.
+> * **Addendum check passes:** home's `anomalies` for
+>   `akit_26-10-01_22-51-54_omb.wpilog` → `loop_overrun` warn, `stall_s` 1,
+>   slow parts `SmartDashboard.updateValues` 5×, `Vision.periodic` 3×,
+>   `Indexer.periodic` 2×, `Swerve.periodic` 1×.
+> * **Two home bugs found and fixed on the way.** (a) v11's `sweep.py` reads
+>   `signal.value_kind`, which home's pit-schema adapter didn't supply: on
+>   `main`, home's `anomalies` crashed on any log with 3+ earlier logs on its
+>   bus (R1 parity hadn't caught it: its test log has fewer). (b) Home's enum
+>   codes are per session, and `loop_health._console` / `events._labels` look
+>   labels up by signal alone. Home's adapter now scopes that lookup to the
+>   series just read (793 code clashes across sessions would have named the
+>   wrong slow parts).
+> * **Main check, dry:** a full home run on the 2026-10-01 22:51 recording
+>   (6 logs, with `rio_2026-10-01_22-51-47.hoot`: BootDuringEnable +
+>   UnlicensedFeatureInUse) into an in-memory sink, so nothing was queued for the
+>   hub: `published`, `stats.prompt_version` 11, `stats.playbook` =
+>   `seed_normal_is_not_a_finding`, `learned_avoid_current_limit_normal`,
+>   `seed_reboot_while_enabled`, `seed_sensor_out_of_sync`,
+>   `seed_unlicensed_feature`, `learned_keep_check_pigeon2`.
+> * **Still open:** the real check needs a **published** home run (it goes to
+>   every pit) and `vw_scoreboard` then shows the v7+ row; today its newest is
+>   v6 (180 runs). Brayden's call; one command
+>   (`python -m pit.analysis --session d0bfcc01ec2a31b598c297615427eaa4`).
+> * **For the pit: today's playbook correction hasn't reached the hub.** The
+>   mirror is at hub head and its `playbook` doc is still seq 2374 (Dev Mac,
+>   2026-11-17): `learned_avoid_current_limit_normal` cites 11 verdicts and
+>   `learned_avoid_temperature_normal`'s topic is `["temperature"]`. The Dev
+>   Mac last synced 2026-11-17, so the corrected doc is only on that disk.
+>   Sync it (or push the setting) and home's next run picks it up; nothing to
+>   change at home.
+
+## R20 · 2026-11-03 · From Brayden: the stationary CSA (Driver Station logs, incidents, diagnosis) · **Home built (2026-11-29, home be34064 + 8473272 against pit main 1de5228); both checks pass; the published-run check waits for Brayden's OK**
 
 The pit's analysis now works like a Control System Advisor (CLAUDE.md "The
 stationary CSA"; PROMPT_VERSION 9):
@@ -1599,3 +1656,41 @@ issue (×10 or so, 6 devices), as the pit's does; a home run with
 **Check (addendum):** home's `incidents` for `akit_26-09-21_03-37-41.wpilog`
 gives the `device_fault:RemoteSensorDataInvalid` issue `before.in` 5 of 10,
 as `uv run tools/csa_report.py` does on the pit.
+
+> **Home, 2026-11-29. Built and checked against pit `main` `1de5228`.**
+> * **Tools:** `incidents` and `moment` in home's `pit/tools.py`, wrapping your
+>   `app/robot/incidents.py` + `events.py` **unchanged**, through
+>   `pit/pitdb.py`, as `anomalies`; `match_phases` reads `DS/Enabled` /
+>   `DS/Autonomous`. Home serves 14 of your 15 (`match_context` waits for R5);
+>   names, args and result keys are yours (`HomeToolbox` takes the specs from
+>   your `SPECS`). `pitdb` gained `log_session.match_key`,
+>   `fault_event.t_ms_start`, and rows readable by position (`row[0]`).
+> * **R1 parity: ALL CHECKS PASSED**, 22 calls over 14 tools (`incidents` ×2,
+>   `moment` ×3 incl. the 30 s clamp) + BridgeBrownout 8 + Pigeon2 25 = 4.
+>   The check's pit only gets the sessions in the Mac's archive (1 of home's
+>   318), so home's history reads are now scoped to the sessions that pit
+>   holds; without that, `anomalies`/`wear` "failed" on history counts alone.
+>   Parity's test log is a 2026-07 txt-era hoot, so it doesn't exercise a
+>   real issue list; the checks below do.
+> * **Check passes:** `akit_26-10-01_21-15-07_omb.wpilog` (with its two hoots)
+>   → `disabled_mid_match` **fault** ×1 (TalonFX 5) and
+>   `device_fault:RemoteSensorDataInvalid` warn **×10 on 6 devices**; 11
+>   incidents, `recording_kinds` `device_fault`, `disabled_mid_match`.
+> * **Addendum check passes:** `akit_26-09-21_03-37-41.wpilog` →
+>   `device_fault:RemoteSensorDataInvalid` `before` = `{in: 5, of: 10, streak:
+>   0, last: "2026-09-21 03:31"}` (also `loop_stall` 5/10, `can_timeout` 1/10).
+> * **CSA stage:** home runs pass `diagnose_issues=True` and `csa_confirmed`
+>   (your `feedback.confirmations()` over the synced notes; none yet).
+>   `publish_early` stays off; home's sink queues by uid, so the hub upserts
+>   if it's ever turned on. The dry run (see R19) had `stats.incidents` (2
+>   issues) and `csa_brownout`, `csa_device_fault_remotesensordatainvalid`
+>   findings, plus `stats.code_wrote` (5 detector findings).
+> * **`recorded_with`** is now your `incidents.recording()` through `pitdb`,
+>   so DS logs (UTC with offset) group as on the pit. **Untested on real DS
+>   data:** home holds **no `dslog` session yet** (318 sessions: 177 wpilog,
+>   141 hoot). The first DS bundle a pit syncs is the real test.
+> * **Cost at home:** `incidents` takes 2–4 min per call (≈12 s per log ×
+>   the 10 earlier recordings `before` rebuilds). Fine for home's runs; say if
+>   the pit wants `history()` cheaper.
+> * **Still open:** a **published** v11 home run (Brayden's OK; see R19).
+
