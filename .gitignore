@@ -97,3 +97,7 @@ design/out/
 # The app's own renders regenerate on export; the frame pictures are linked from the SVGs
 design/screens/refs/*
 !design/screens/refs/*.frame-*.png
+# The analyst's playbook (a synced team doc) and the curator's log
+# (app/ai/playbook.py, curate.py), written beside the database
+playbook.json
+curate_log.jsonl
