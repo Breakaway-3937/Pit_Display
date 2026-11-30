@@ -288,6 +288,22 @@ def _check_audio() -> Result:
                           "\n".join(lines) + "\nNo plugins — playback would be "
                           "silent with no error. The build is incomplete.",
                           critical=False)
+    # libVLC starts on its own thread (music service): prove it arrives.
+    try:
+        import time
+        from app.lazy_proxy import ready
+        from app.music import music
+        if ready(music):
+            t = time.monotonic()
+            arrived = music.wait_ready(60)
+            if not arrived:
+                return Result("audio", True, "\n".join(lines) + "\nThe music engine didn't "
+                              "finish starting within 60 s.", critical=False)
+            lines.append(f"engine      started in the background"
+                         f"{'' if music.engine_available else ' but unavailable: ' + music.engine_note}"
+                         f" (waited {time.monotonic() - t:.1f} s here)")
+    except Exception as e:                    # a check never takes the gate down
+        lines.append(f"engine      couldn't be checked: {type(e).__name__}: {e}")
     return Result("audio", True, "\n".join(lines))
 
 

@@ -135,6 +135,16 @@ class NullEngine:
     def release(self) -> None: pass
 
 
+class StartingEngine(NullEngine):
+    """Stands in while libVLC starts on its own thread (`_MusicService`):
+    nothing plays yet, and the panel says so rather than "no audio"."""
+
+    starting = True
+
+    def __init__(self):
+        super().__init__("Music is starting…")
+
+
 class VLCEngine:
     """libVLC-backed playback with a live ten-band equaliser."""
 

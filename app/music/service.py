@@ -10,6 +10,7 @@ touching Qt widgets from there is a crash waiting for an audience. A 250ms
 poll on the GUI thread is plenty for a progress bar and end-of-track.
 """
 
+import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -18,7 +19,7 @@ from app.config import config
 from app.lazy_proxy import LazyProxy
 from app.music import eq as eq_module
 from app.music import library
-from app.music.engine import make_engine
+from app.music.engine import StartingEngine, make_engine
 from app.music.library import Track
 from app.music.sources import LocalSource, SpotifySource
 
@@ -37,10 +38,22 @@ class _MusicService(QObject):
     library_changed = pyqtSignal()
     eq_changed = pyqtSignal()
     error = pyqtSignal(str)
+    engine_changed = pyqtSignal()              # libVLC finished starting (or failed to)
+    _engine_made = pyqtSignal(object)          # from the starter thread, queued to this one
 
     def __init__(self):
         super().__init__()
-        self._engine = make_engine()
+        # libVLC starts on its own thread. On a Windows pit it took 11.0 of a
+        # 12.6 s boot (Central_Home, 2026-10-24): it opens every plugin DLL
+        # when it has no plugin cache (`vlc_cache.py`). The app comes up
+        # without waiting; a stand-in answers until the real engine arrives.
+        self._engine = StartingEngine()
+        self._closed = False
+        self._pending: Track | None = None     # pressed play before it was ready
+        self._ready = threading.Event()
+        self._engine_made.connect(self._adopt_engine)
+        threading.Thread(target=self._start_engine, name="music-engine",
+                         daemon=True).start()
         # The EQ's live band display. Built lazily and only while somebody is
         # looking at it — see `set_analyser_enabled()`.
         self._analyser = None
@@ -105,6 +118,9 @@ class _MusicService(QObject):
         path = self.source.resolve(track)
         if path is None:
             self.error.emit(f"File is missing: {Path(track.path).name}")
+            return
+        if getattr(self._engine, "starting", False):
+            self._pending = track              # plays the moment libVLC is up
             return
         if not self.engine_available:
             self.error.emit(self.engine_note)
@@ -426,8 +442,50 @@ class _MusicService(QObject):
                                  manual=False)
 
     def shutdown(self) -> None:
+        self._closed = True
         self._timer.stop()
         self._engine.release()
+
+    # ── the engine's start, off the GUI thread ────────────────────────────
+
+    def _start_engine(self) -> None:
+        engine = make_engine()                 # never raises: NullEngine on failure
+        self._engine_made.emit(engine)
+
+    def _adopt_engine(self, engine) -> None:
+        """On the GUI thread: put the started engine in and give it everything
+        the stand-in was told (volume, EQ, the band display, a pressed play)."""
+        if self._closed:
+            engine.release()
+            self._ready.set()
+            return
+        self._engine = engine
+        self._engine.set_volume(self._effective_volume())
+        self._push_eq()
+        if self._analyser is not None:
+            setter = getattr(self._engine, "set_analyser", None)
+            if setter:
+                setter(self._analyser)
+        self._ready.set()
+        self.engine_changed.emit()
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            self.play_track(pending)
+        self.state_changed.emit()
+
+    def wait_ready(self, timeout: float = 30.0) -> bool:
+        """For checks and tools: block until libVLC has started (or failed).
+        The GUI thread must also process events for the swap to land."""
+        from PyQt6.QtCore import QCoreApplication, QEventLoop
+        import time
+        end = time.monotonic() + timeout
+        while not self._ready.is_set() and time.monotonic() < end:
+            app = QCoreApplication.instance()
+            if app is not None:
+                app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+            else:
+                time.sleep(0.05)
+        return self._ready.is_set()
 
 
 music: _MusicService = LazyProxy("music", "init_music")  # type: ignore[assignment]

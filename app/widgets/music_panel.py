@@ -44,6 +44,7 @@ class MusicPanel(QWidget):
 
         music.now_playing_changed.connect(self._on_now_playing)
         music.state_changed.connect(self._sync_transport)
+        music.engine_changed.connect(self._sync_engine)       # libVLC finished starting
         music.queue_changed.connect(self._rebuild_queue)
         music.library_changed.connect(self._rebuild_library)
         music.eq_changed.connect(self._sync_eq)
@@ -56,6 +57,12 @@ class MusicPanel(QWidget):
         self._rebuild_queue()
         self._sync_eq()
         self._sync_transport()
+
+    def _sync_engine(self) -> None:
+        """The engine card: hidden once libVLC is up, else what's going on."""
+        self._engine_card.setVisible(not music.engine_available)
+        if not music.engine_available:
+            self._engine_lbl.setText(music.engine_note)
 
     # ── Build ─────────────────────────────────────────────────────────────
 
@@ -74,10 +81,7 @@ class MusicPanel(QWidget):
         self._engine_lbl.setWordWrap(True)
         ec.addWidget(self._engine_lbl)
         root.addWidget(self._engine_card)
-        if music.engine_available:
-            self._engine_card.setVisible(False)
-        else:
-            self._engine_lbl.setText(music.engine_note)
+        self._sync_engine()
         root.addSpacing(14)
 
         # Now playing --------------------------------------------------------
