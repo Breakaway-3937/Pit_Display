@@ -353,13 +353,20 @@ _MOMENT = (
 )
 
 
+# A hoot's bus is in its name, possibly after a prefix someone added when
+# copying it off the robot ("OMB_Q16_rio_…", "OMB_Q1_06C94…_…": 5 of the
+# team's 34 roboRIO hoots, 2026-11-30).
+RIO_NAME = re.compile(r"(?:^|_)rio_", re.I)
+CANIVORE_NAME = re.compile(r"(?:^|_)([0-9A-F]{16,})_")
+
+
 def bus_of(source_name: str | None) -> str:
     """Which CAN bus a log recorded: the roboRIO's hoot is `rio_…`, a
     CANivore's carries its serial; AdvantageKit and DS logs aren't a bus."""
     name = str(source_name or "")
-    if name.startswith("rio_"):
+    if RIO_NAME.search(name):
         return "roboRIO CAN"
-    if re.match(r"[0-9A-F]{16,}_", name):
+    if CANIVORE_NAME.search(name):
         return "CANivore"
     return "AdvantageKit" if name.endswith(".wpilog") else "bus not named (a DS message)"
 

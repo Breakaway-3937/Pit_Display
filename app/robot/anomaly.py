@@ -96,11 +96,21 @@ def _r(x):
 
 def bus_of(row) -> str:
     """Which bus a session recorded: AdvantageKit, the Rio, or one CANivore."""
+    from app.robot.incidents import CANIVORE_NAME, RIO_NAME
     kind = row["source_kind"] or ""
-    name = (row["source_name"] or "").lower()
+    name = row["source_name"] or ""
     if kind in ("wpilog", "dslog"):
         return kind
-    return f"hoot:{row['device_serial'] or name.split('_', 1)[0]}"
+    if row["device_serial"]:
+        return f"hoot:{row['device_serial']}"
+    # From the name, wherever it sits ("OMB_Q16_rio_…" is the roboRIO's bus,
+    # not a bus called "omb").
+    if RIO_NAME.search(name):
+        return "hoot:rio"
+    hexed = CANIVORE_NAME.search(name)
+    if hexed:
+        return f"hoot:{hexed.group(1)}"
+    return f"hoot:{name.lower().split('_', 1)[0]}"
 
 
 def _label(dev) -> str:

@@ -1978,6 +1978,17 @@ def code_section(uid: str) -> None:
     from app.db.sync import engine, tables
     from app.robot import code_map
 
+    from app.robot import anomaly, incidents
+    named = {n: (incidents.bus_of(n), anomaly.bus_of(
+                 {"source_kind": "hoot", "source_name": n, "device_serial": None}))
+             for n in ("rio_2026-10-01_22-51-25.hoot", "OMB_Q16_rio_2026-10-01_19-11-14.hoot",
+                       "OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot")}
+    check("a hoot's bus is read wherever it sits in the name (the team's OMB_Qn_ copies)",
+          named["OMB_Q16_rio_2026-10-01_19-11-14.hoot"]
+          == named["rio_2026-10-01_22-51-25.hoot"] == ("roboRIO CAN", "hoot:rio")
+          and named["OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot"]
+          == ("CANivore", "hoot:06C94CC63353385320202034153103FF"), str(named))
+
     no_map = tools.code_context(uid)
     check("before home's map arrives, code_context says so and gives nothing",
           no_map.get("facts") == [] and "no code map" in no_map.get("note", ""), str(no_map))
