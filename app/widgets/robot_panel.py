@@ -56,6 +56,11 @@ _COL_TYPE, _COL_CANID, _COL_DETECTED, _COL_NAME, _COL_SUBSYSTEM, _COL_USED = ran
 _ROLE_SUGGESTED = Qt.ItemDataRole.UserRole + 1     # the code's name in an unnamed cell
 
 
+def _opened(out: dict) -> Path | None:
+    """The bundle a staging worker already decoded, if it did (stage.stage_one)."""
+    return Path(out["opened"]) if out.get("opened") else None
+
+
 class _ImportWorker(QThread):
     """
     One log: fingerprinted and checked here, parsed **in a worker process**
@@ -97,7 +102,8 @@ class _ImportWorker(QThread):
             try:
                 with stage.pool(1) as pool:
                     out = pool.submit(stage.stage_one, str(self._path), fp, str(work)).result()
-                sid = stage.merge(self._db_path, Path(out["bundle"]), self._path, None)
+                sid = stage.merge(self._db_path, Path(out["bundle"]), self._path, None,
+                                  opened=_opened(out))
             finally:
                 shutil.rmtree(work, ignore_errors=True)
             result = stage.result_from(out["result"])
@@ -196,7 +202,8 @@ class _BatchImportWorker(QThread):
                         if replace is not None:
                             delete_session(replace, self._db_path)
                         stage.merge(self._db_path, Path(out["bundle"]), f.dest,
-                                    None if not self._keep else f.dest)
+                                    None if not self._keep else f.dest,
+                                    opened=_opened(out))
                         self._ok += 1
                         # In the database now: the copy goes, unless team sync
                         # still has to upload the original (the engine deletes it after).

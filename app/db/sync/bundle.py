@@ -176,14 +176,21 @@ def open_bundle(path: Path, out_dir: Path) -> Path:
     return out
 
 
-def import_bundle(db_path: Path, gz: Path, scratch: Path) -> int:
+def import_bundle(db_path: Path, gz: Path, scratch: Path, opened: Path | None = None) -> int:
     """
     Land a bundle in this machine's database. Returns the local session id.
     Idempotent: a session already here (same uid) is left alone. Writes with
     the sync guard up, so nothing it inserts is pushed back.
+
+    `opened` is the bundle already decoded by `open_bundle` (a staging worker
+    process does it, `app/robot/stage.py`): decoding is pure Python, ~2 s for
+    a 3 MB bundle, and done in the app's process it starved the screens of the
+    interpreter during a batch import (Central_Home, 27–47 s freezes). It's
+    consumed (deleted) like one opened here.
     """
     db_path = Path(db_path)
-    bundle_db = open_bundle(gz, scratch)
+    bundle_db = Path(opened) if opened is not None and Path(opened).is_file() \
+        else open_bundle(gz, scratch)
     conn = sqlite3.connect(str(db_path), timeout=60.0)
     try:
         conn.row_factory = sqlite3.Row

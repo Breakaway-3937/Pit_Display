@@ -91,7 +91,10 @@ def stage_one(path: str, fp, work: str) -> dict:
     finally:
         db.close()
         shutil.rmtree(data, ignore_errors=True)
-    return {"bundle": str(gz), "result": asdict(result)}
+    # Decode it here too, so `merge()` in the app's process only copies rows
+    # in SQL (decoding is pure Python: run there, it froze the screens).
+    opened = bundle.open_bundle(gz, work_dir)
+    return {"bundle": str(gz), "opened": str(opened), "result": asdict(result)}
 
 
 def work_dir() -> Path:
@@ -101,7 +104,8 @@ def work_dir() -> Path:
     return Path(tempfile.mkdtemp(prefix=".pit_stage_", dir=parent))
 
 
-def merge(db_path: Path, gz: Path, source: Path, archive_path: Path | None) -> int:
+def merge(db_path: Path, gz: Path, source: Path, archive_path: Path | None,
+          opened: Path | None = None) -> int:
     """
     Land a staged log in the real database: one short transaction (the
     bundle import), then make it a local session (its file, not `sync:`) and
@@ -115,7 +119,7 @@ def merge(db_path: Path, gz: Path, source: Path, archive_path: Path | None) -> i
     try:
         max_dev = conn.execute("SELECT COALESCE(MAX(id), 0) FROM device").fetchone()[0]
         conn.close()
-        sid = bundle.import_bundle(db_path, gz, scratch)
+        sid = bundle.import_bundle(db_path, gz, scratch, opened=opened)
         conn = sqlite3.connect(str(db_path), timeout=60.0)
         conn.execute("BEGIN")
         uid = conn.execute("SELECT uid FROM log_session WHERE id = ?", (sid,)).fetchone()[0]
