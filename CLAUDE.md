@@ -850,8 +850,9 @@ never blue or red.
 
 ## Robot-log analysis (`app/ai/`)
 
-A local model reads a session through **fifteen read-only tools** (the home MCP
-server's nine plus `match_context`, `match_phases`, `anomalies`, `wear`, `incidents` and `moment`) and a board comes out: analyst (tool calls → findings, `insight.schema.json`) →
+A local model reads a session through **seventeen read-only tools** (the home MCP
+server's nine plus `match_context`, `match_phases`, `anomalies`, `wear`, `incidents`, `moment`,
+`code_context` and `code_notes`) and a board comes out: analyst (tool calls → findings, `insight.schema.json`) →
 check → designer (board, `board.schema.json`) → check → publish into
 `analysis_board`. The same `pipeline.analyse()` runs at home with a different
 toolbox (its MCP) and sink (`analysis.run`, `sync.push_queue`). No Qt in
@@ -1186,6 +1187,25 @@ toolbox (its MCP) and sink (`analysis.run`, `sync.push_queue`). No Qt in
   a repeated call gets one line (`stats.repeats`): 13 repeat `faults` calls
   in 62 runs came from leaving empties out. A run a quit left `running` is
   failed at startup after 3 h (`service._close_stale_runs`).
+- **The robot code, from home** (`app/robot/code_map.py`, R21, PROMPT_VERSION 12;
+  Brayden 2026-11-30: "everyone [has] knowledge of the code"). Home's big
+  model and a Java parser read every season's robot repo from home's Git
+  mirror into **line-checked facts** (a device's name, role, follower, limits,
+  inversion; a subsystem's intent), each citing file:line at a commit, on a
+  timeline; overnight it writes **notes** tying a code line to log evidence.
+  Both arrive pulled only (`code_version` / `code_fact` / `code_note`); the
+  crew rates notes (`code_note_feedback`, synced). **A log is matched to the
+  code by time** (UTC start; `firm` = held on every branch the week before,
+  else "likely"), by its `GitSHA` once logs carry one; by bus (a hoot's
+  `rio_`/CANivore name); by robot from `SystemStats/SerialNumber` against a
+  `robot_serial` fact, else both variants marked. `code_context` gives a
+  log's facts (in the primer, one line per device, `_code_brief`; whole in
+  the ledger, so its figures are evidence); `code_notes` the notes. The CSA's
+  `code_unlimited` test and `measured()` name the busiest motors' code limits.
+  Screens show the code's name only where the crew hasn't named a device;
+  **parity tools' labels are unchanged** (home runs them as is). Seasons
+  without logs are context (Ask). The pits never reach home's Git or LLM:
+  everything is hub rows.
 - **Not built:** syncing the scoreboard's prompt text (only its version),
   multi-session (match-to-match) runs, `breakdown_json` from TBA.
 
