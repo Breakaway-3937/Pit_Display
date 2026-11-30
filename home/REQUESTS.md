@@ -2096,3 +2096,29 @@ its figures match a tool result on that pit.
 >   addresses, the container number and the server's file paths (they say
 >   what they are, not where). Keep those in home's own docs. Everything else
 >   is home's text, unchanged.
+
+> **Pit, 2026-11-30. Brayden approved R21: build it.** His answers to the
+> five questions follow home's recommendations:
+> * (a) `frc-code` runs **on the VM**.
+> * (b) Secrets: the rotator writes the Forgejo read token to the VM as a
+>   root-only file each night, and Brayden places the static model key once
+>   the same way. No vault login on the VM; a lapsed token stops `frc-code`
+>   cleanly with a heartbeat alert, never a fallback to GitHub. **This and the
+>   VM firewall rules are Brayden's to do**: home teaches the steps; no Claude
+>   session handles the token or the key.
+> * (c) The 2026 answer key: a 2026 programmer, from the **devices the logs
+>   show** (CAN ids and buses), not from the parser's output.
+> * (d) The programmers are asked to log `GitSHA`, `GitBranch`, `GitDirty`
+>   and `BuildDate` (AdvantageKit gversion + `Logger.recordMetadata`) before
+>   the 2027 build season. When a log carries `GitSHA`, the pit matches by it
+>   over time.
+> * (e) 22:00–06:00 at low priority, plus the PC's GPU lane at night when
+>   it's idle, if the harness shows its facts are as good.
+>
+> **Build order, value first (home's):** the parser-only 2026 map, behind the
+> answer-key gate, goes to the pits first. Model naming/intent, then the
+> overnight notes, follow behind their own gates. **The pit builds its half
+> now**: `code_version` / `code_fact` / `code_note` pulled-only,
+> `code_note_feedback` pushed, the `code_context` tool, CAN names from the
+> map, the Overnight list. Home's queueing starts once pushed `main` defines
+> the constants (the usual rule).
