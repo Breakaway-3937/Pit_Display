@@ -833,3 +833,119 @@ def _v18_log_fingerprint(conn: sqlite3.Connection) -> None:
         CREATE INDEX log_session_head ON log_session(source_head_sha256);
         """
     )
+
+
+@register_migration
+def _v19_code_map(conn: sqlite3.Connection) -> None:
+    """
+    The robot code, as home read it (home/REQUESTS.md R21; `app/robot/code_map.py`).
+
+    Home-produced and pulled only, like `tba_event` (`data` is the hub row
+    whole, the columns a query needs beside it):
+    `code_version` (uid `<repo>:<sha12>`): a commit where something in the
+    map changed. `code_fact` (uid `<repo>:<bus>:<subject>:<key>[@<variant>]:
+    <from_sha12>`): one line-checked fact (a CAN device's name, follower,
+    limit; a signal; a subsystem's intent), valid from one commit's time to
+    the next's. `code_note`: the overnight review's drafts, each tying a code
+    line to log evidence.
+
+    `code_note_feedback` (uid = the note's uid) is the crew's verdict on a
+    note, synced like `analysis_feedback` (one row per note everywhere, last
+    write wins), so home learns which kinds of note are worth a night.
+    Triggers as `_v10_sync`'s, written out (a migration does the same thing
+    forever).
+    """
+    conn.executescript(
+        """
+        CREATE TABLE code_version (
+            uid          TEXT PRIMARY KEY,        -- '<repo>:<sha12>'
+            repo         TEXT,
+            season       INTEGER,
+            sha          TEXT,                    -- 40 hex, lower case
+            branch       TEXT,
+            committed_at TEXT,                    -- UTC ISO 'YYYY-MM-DDTHH:MM:SSZ'
+            data         TEXT NOT NULL,
+            updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX code_version_sha ON code_version(sha);
+
+        CREATE TABLE code_fact (
+            uid          TEXT PRIMARY KEY,
+            repo         TEXT,
+            season       INTEGER,
+            subject_kind TEXT,                    -- device | signal | subsystem
+            subject      TEXT,                    -- 'TalonFX 16', a signal key, 'Shooter'
+            device_type  TEXT,
+            can_id       INTEGER,
+            bus          TEXT,                    -- rio | canivore
+            signal       TEXT,
+            key          TEXT,                    -- code_map.KEYS
+            value        TEXT,
+            value_num    REAL,
+            unit         TEXT,
+            variant      TEXT,                    -- comp | practice | NULL (both agree)
+            text         TEXT,
+            path         TEXT,
+            line         INTEGER,
+            from_sha     TEXT,
+            valid_from   TEXT,                    -- UTC ISO; NULL = from the start
+            valid_to     TEXT,                    -- UTC ISO; NULL = still current
+            firm         INTEGER NOT NULL DEFAULT 0,
+            source       TEXT,                    -- parsed | model
+            data         TEXT NOT NULL,
+            updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX code_fact_device ON code_fact(season, device_type, can_id);
+        CREATE INDEX code_fact_key ON code_fact(season, key);
+
+        CREATE TABLE code_note (
+            uid        TEXT PRIMARY KEY,          -- 'note:<hash16>'
+            season     INTEGER,
+            kind       TEXT,                      -- intent_vs_behaviour | noise_source | …
+            subject    TEXT,
+            title      TEXT,
+            claim      TEXT,
+            status     TEXT,                      -- draft | withdrawn
+            updated    TEXT,                      -- home's updated_at
+            data       TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE code_note_feedback (
+            uid      TEXT PRIMARY KEY,            -- the note's uid
+            rating   TEXT CHECK (rating IN ('useful', 'not_useful', 'wrong')),
+            acted    INTEGER NOT NULL DEFAULT 0,
+            note     TEXT,
+            rated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """
+    )
+    guard = "(SELECT applying FROM sync_guard WHERE id = 1) = 0"
+    conn.executescript(
+        f"""
+        CREATE TRIGGER sync_code_note_feedback_ins AFTER INSERT ON code_note_feedback
+        WHEN {guard}
+        BEGIN
+            INSERT INTO sync_outbox (tbl, uid, op) VALUES ('code_note_feedback', NEW.uid, 'upsert')
+            ON CONFLICT (tbl, uid) DO UPDATE
+                 SET op = 'upsert', at = excluded.at, rev = rev + 1;
+        END;
+
+        CREATE TRIGGER sync_code_note_feedback_upd
+        AFTER UPDATE OF rating, acted, note ON code_note_feedback
+        WHEN {guard}
+        BEGIN
+            INSERT INTO sync_outbox (tbl, uid, op) VALUES ('code_note_feedback', NEW.uid, 'upsert')
+            ON CONFLICT (tbl, uid) DO UPDATE
+                 SET op = 'upsert', at = excluded.at, rev = rev + 1;
+        END;
+
+        CREATE TRIGGER sync_code_note_feedback_del AFTER DELETE ON code_note_feedback
+        WHEN {guard}
+        BEGIN
+            INSERT INTO sync_outbox (tbl, uid, op) VALUES ('code_note_feedback', OLD.uid, 'delete')
+            ON CONFLICT (tbl, uid) DO UPDATE
+                 SET op = 'delete', at = excluded.at, rev = rev + 1;
+        END;
+        """
+    )

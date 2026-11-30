@@ -319,6 +319,134 @@ def _prose(text: str, obj: str = "stat_label") -> QWidget:
     return lbl
 
 
+class _OvernightView(QWidget):
+    """
+    Home's overnight review of the robot code (home/REQUESTS.md R21,
+    `app/robot/code_map.py`): notes tying a line of robot code to what the
+    logs showed, checked by code at home on both sides. They're drafts for the
+    programmers; the crew's rating (synced, `code_note_feedback`) tells home
+    which kinds of note are worth a night. Rebuilt only when notes or ratings
+    land, never on every sync cycle.
+    """
+
+    SHOWN = 10
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(eyebrow("Overnight · home's review of the robot code"))
+        lay.addSpacing(8)
+        lay.addWidget(_prose(
+            "Home's larger model reads the robot code and the team's logs overnight and "
+            "writes a note when it ties a line of code to something the robot did. Each "
+            "note's code line and figures were checked by code at home. They're drafts for "
+            "the programmers; your rating decides which kinds home keeps looking for."))
+        lay.addSpacing(10)
+        self._map = _prose("")
+        lay.addWidget(self._map)
+        lay.addSpacing(6)
+        self._list = QVBoxLayout()
+        self._list.setSpacing(0)
+        lay.addLayout(self._list)
+        from app.db.sync.service import sync
+        from app.lazy_proxy import ready
+        if ready(sync):                              # a check builds the panel without it
+            sync.applied.connect(self._on_applied)   # bound method: sync outlives this
+        self._reload()
+
+    def _on_applied(self, applied) -> None:
+        if applied & {"code_note", "code_fact", "code_note_feedback"}:
+            self._reload()
+
+    def _reload(self) -> None:
+        from app.db import db
+        from app.robot import code_map
+        clear_layout(self._list)
+        try:
+            seasons = code_map.seasons(db)
+            rows = code_map.notes(db, limit=self.SHOWN)
+        except Exception as e:                       # the panel must draw regardless
+            self._map.setText(f"The code map couldn't be read: {e}")
+            return
+        self._map.setText(
+            f"Code map from home: seasons {', '.join(map(str, seasons))}." if seasons else
+            "No code map from home yet. When it arrives, the analysis names each motor and "
+            "knows what the code configured for it.")
+        if not rows:
+            self._list.addWidget(_prose("No overnight notes yet."))
+            return
+        for r in rows:
+            self._list.addWidget(self._note(r))
+
+    def _note(self, r) -> QWidget:
+        import json as _json
+        data = _json.loads(r["data"] or "{}")
+        box = QWidget()
+        box.setObjectName("note_row")
+        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        box.setStyleSheet(f"QWidget#note_row {{ border-bottom: 1px solid {brand.CARBON_LINE}; }}")
+        col = QVBoxLayout(box)
+        col.setContentsMargins(0, 12, 0, 12)
+        col.setSpacing(6)
+        title = label(r["title"] or r["subject"] or "", "stat_value")
+        title.setWordWrap(True)
+        title.setStyleSheet("font-size: 15px;")
+        col.addWidget(title)
+        if r["claim"]:
+            col.addWidget(_prose(r["claim"]))
+        cites = ", ".join(
+            f"{str(c.get('path', '')).split('src/main/java/', 1)[-1]}:{c.get('line')}"
+            f"@{str(c.get('sha', ''))[:7]}" for c in data.get("code_cites") or [])
+        if cites:
+            where = label(f"{r['season'] or ''} · {cites}".strip(" ·"), "stat_label")
+            where.setFont(mono_font(12))
+            where.setWordWrap(True)
+            col.addWidget(where)
+        chips = QHBoxLayout()
+        chips.setSpacing(6)
+        for key, text in _RATING_TEXT:
+            c = _chip(text)
+            c.setProperty("note_uid", r["uid"])
+            c.setProperty("rating", key)
+            c.set_active(r["rating"] == key)
+            c.clicked.connect(self._rate)
+            chips.addWidget(c)
+        acted = _chip("Acted on")
+        acted.setProperty("note_uid", r["uid"])
+        acted.set_active(bool(r["acted"]))
+        acted.clicked.connect(self._toggle_acted)
+        chips.addWidget(acted)
+        chips.addStretch()
+        col.addLayout(chips)
+        return box
+
+    def _rate(self) -> None:
+        from app.db import db
+        from app.robot import code_map
+        btn = self.sender()
+        if btn is None:
+            return
+        uid, key = str(btn.property("note_uid")), str(btn.property("rating"))
+        row = db.fetchone("SELECT rating FROM code_note_feedback WHERE uid = ?", (uid,))
+        with db.transaction() as conn:
+            code_map.set_rating(conn, uid, None if row and row["rating"] == key else key)
+        self._reload()
+
+    def _toggle_acted(self) -> None:
+        from app.db import db
+        from app.robot import code_map
+        btn = self.sender()
+        if btn is None:
+            return
+        uid = str(btn.property("note_uid"))
+        row = db.fetchone("SELECT acted FROM code_note_feedback WHERE uid = ?", (uid,))
+        with db.transaction() as conn:
+            code_map.set_acted(conn, uid, not (row and row["acted"]))
+        self._reload()
+
+
 class AnalysisPanel(QWidget):
 
     def __init__(self, parent=None):
@@ -392,6 +520,10 @@ class AnalysisPanel(QWidget):
         root.addSpacing(16)
         self._playbook = _PlaybookView()
         root.addWidget(self._playbook)
+        root.addSpacing(16)
+        root.addWidget(divider())
+        root.addSpacing(16)
+        root.addWidget(_OvernightView())
         root.addSpacing(16)
         root.addWidget(divider())
         root.addSpacing(16)

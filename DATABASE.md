@@ -110,6 +110,7 @@ side effect. `main.py` does this at the top.
 | 13 | `_v13_tba` | `tba_event`, `tba_match`: TheBlueAlliance rows home pushes; pulled only. See [Analysis](#analysis) |
 | 14 | `_v14_session_origin` | `log_session.origin`, `origin_name`: the machine a session was imported on. Local cache of a hub fact; doesn't sync |
 | 15 | `_v15_tba_feeds` | `tba_team`, `tba_rival`, `tba_fact`: home's award feeds; pulled only |
+| 19 | `_v19_code_map` | `code_version`, `code_fact`, `code_note`: the robot code as home read it (R21), pulled only; `code_note_feedback`: the crew's verdict on a note, synced (uid = the note's uid) |
 | 18 | `_v18_log_fingerprint` | `log_session.source_sha256`, `source_head_sha256`, `source_header`: a log's identity is its contents (every byte; the first 64 KiB; the header text), never its name. Carried in bundles |
 | 17 | `_v17_home_dataset` | `home_dataset`: home's standard datasets (R10/R11), pulled only; shown once cleared (`datasets` team setting) |
 | 16 | `_v16_relay` | R2 as a relay (R8): `sync_blob_request`, `sync_verdict`; `tracks.sha`, `sha_size`, `sha_mtime_ns`, `team_deleted` |
@@ -491,6 +492,12 @@ start_date, end_date)`, `tba_match(uid = match key, event_key, comp_level,
 match_key = the short 'qm14' a crew types, actual_ms = Unix ms or NULL)`.
 `app/ai/tools.py` `match_context()` reads them: the log's `match_key` first,
 else the played match within 15 minutes of the log's start.
+
+#### `code_version`, `code_fact`, `code_note` (R21)
+Home's map of the robot code, pulled only (`app/robot/code_map.py`); `data` is the hub row whole, query keys beside it. `code_fact`: one line-checked fact (key in `code_map.KEYS`) on a device (`device_type`, `can_id`, `bus` rio|canivore), signal or subsystem, `variant` comp|practice|NULL, valid `valid_from` .. `valid_to` (UTC ISO `…Z`, normalised on apply; NULL = open). **A log is matched by time** (its UTC `started_at`) unless it logged `GitSHA` that `code_version` knows; the season is the newest at or before the log's year; the robot by `SystemStats/SerialNumber` against a `robot_serial` fact. `code_note`: the overnight review's drafts; `status` withdrawn hides one.
+
+#### `code_note_feedback`
+The crew's verdict on a note: `uid` = the note's uid, `rating` useful/not_useful/wrong, `acted`, `note`, `rated_at`. Synced like `analysis_feedback` (one row per note everywhere, last write wins); home reads it for the notes' scoreboard. User-owned: `upgrade_check` plants one.
 
 #### `home_dataset`
 Home's standard datasets (home/REQUESTS.md R10/R11), pulled only: `uid` =

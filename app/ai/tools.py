@@ -631,6 +631,80 @@ def device_names() -> dict[str, Any]:
     return {"args": {}, "devices": rows, "truncated": truncated}
 
 
+# ── the robot code, as home read it (R21, app/robot/code_map.py) ────────
+
+_NO_MAP = ("no code map on this machine yet: home sends it once it has read the robot "
+           "code")
+_BUS = {"roboRIO CAN": "rio", "CANivore": "canivore"}
+
+
+def code_context(session_uid: str, device_type: str | None = None, can_id: int | None = None,
+                 signal: str | None = None) -> dict[str, Any]:
+    """What the robot code configured for the devices in this log (or the one
+    asked for), at the time the log was recorded: names, roles, followers,
+    current limits, inversion, intent, each with its file:line at a commit."""
+    args = {"session_uid": session_uid, "device_type": device_type, "can_id": can_id,
+            "signal": signal}
+    s = _session_id(session_uid)
+    if s is None:
+        return _missing(args)
+    from app.robot import code_map
+    from app.robot.incidents import bus_of
+    conn = connection()
+    if not code_map.available(conn):
+        return {"args": args, "facts": [], "note": _NO_MAP}
+    code = code_map.code_for(conn, s)
+    if code is None or code["season"] is None:
+        return {"args": args, "facts": [],
+                "note": "no code map covers this log's season" if code else
+                        "this log has no start time to match the code by"}
+    me = conn.fetchone("SELECT source_name FROM log_session WHERE id = ?", (s,))
+    bus = _BUS.get(bus_of(me["source_name"] if me else None))
+    devices = None
+    if device_type is None and can_id is None and signal is None:
+        devices = {(r["device_type"], r["can_id"]) for r in conn.fetchall(
+            """SELECT DISTINCT d.device_type, d.can_id FROM series se
+               JOIN device d ON d.id = se.device_id
+               WHERE se.session_id = ? AND d.can_id >= 0""", (s,))}
+    rows = code_map.facts_at(conn, code["at"], code["season"], variant=code["variant"],
+                             device_type=device_type,
+                             can_id=None if can_id is None else int(can_id), signal=signal,
+                             buses=(bus,) if bus else None, devices=devices)
+    facts, truncated = _cap([code_map.fact_row(r) for r in rows])
+    how = ("matched by the log's Git SHA" if code["matched_by"] == "sha" else
+           "matched by time (rough): the code as of the log's start; logs carry no Git SHA "
+           "yet. firm true = held on every branch in the week before it changed ('per the "
+           "code'); false = 'likely, per the code near that date'")
+    robot = (f"robot {code['variant']} (serial {code['serial']})" if code["variant"] else
+             "robot not told apart: facts for both comp and practice are marked by variant")
+    return {"args": args,
+            "code": {"season": code["season"], "at": code["at"],
+                     "matched_by": code["matched_by"], "sha": code["sha"],
+                     "variant": code["variant"], "how": how, "robot": robot},
+            "facts": facts, "truncated": truncated}
+
+
+def code_notes(season: int | None = None, subject: str | None = None) -> dict[str, Any]:
+    """Home's overnight review: notes tying a line of robot code to what the logs
+    showed, each with its code cites and log evidence. Drafts for the
+    programmers, rated by the crew."""
+    args = {"season": season, "subject": subject}
+    from app.robot import code_map
+    rows = code_map.notes(connection(), season=None if season is None else int(season),
+                          subject=subject, limit=MAX_ROWS + 1)
+    out = []
+    for r in rows:
+        data = json.loads(r["data"] or "{}")
+        out.append({"uid": r["uid"], "season": r["season"], "kind": r["kind"],
+                    "subject": r["subject"], "title": r["title"], "claim": r["claim"],
+                    "code_cites": data.get("code_cites") or [],
+                    "evidence": data.get("evidence") or [],
+                    "crew_rating": r["rating"]})
+    notes, truncated = _cap(out)
+    return {"args": args, "notes": notes, "truncated": truncated,
+            **({} if notes else {"note": "no overnight notes on this machine yet"})}
+
+
 # ── the menu a model sees ────────────────────────────────────────────────
 
 _UID = {"type": "string", "description": "A session uid from list_sessions."}
@@ -720,6 +794,20 @@ SPECS: list[dict] = [
           "recording's start, as incidents gives it.",
           {"session_uid": _UID, "at_s": {"type": "number"}, "span_s": {"type": "number"}},
           ["session_uid", "at_s"]),
+    _spec("code_context",
+          "What the robot code configured, at the time this log was recorded: each CAN "
+          "device's name and role, which motor it follows, current limits, inversion, "
+          "neutral mode, and what each subsystem is for, each with its file:line at a commit. "
+          "Without device_type/can_id/signal: every device in this log. Matched to the log "
+          "by time until logs carry a Git SHA (see code.how); a reading at a configured "
+          "limit is the limit working.",
+          {"session_uid": _UID, "device_type": _DTYPE, "can_id": _CAN, "signal": _SIGNAL},
+          ["session_uid"]),
+    _spec("code_notes",
+          "Home's overnight review of the robot code against the logs: each note ties a code "
+          "line to log evidence (intent vs behaviour, a console line's source, loop cost, a "
+          "config failure, what changed at a commit). Drafts for the programmers.",
+          {"season": {"type": "integer"}, "subject": {"type": "string"}}, []),
     _spec("device_names",
           "The team's CAN map: device_type, can_id, English label, subsystem (as named on "
           "the pits).", {}, []),
@@ -732,6 +820,7 @@ TOOLS = {
     "match_context": match_context, "device_names": device_names,
     "match_phases": match_phases, "anomalies": anomalies, "wear": wear,
     "incidents": incidents, "moment": moment,
+    "code_context": code_context, "code_notes": code_notes,
 }
 
 

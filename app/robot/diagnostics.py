@@ -35,6 +35,7 @@ the whole dashboard.
 from dataclasses import dataclass, field
 
 from app.db import db
+from app.robot import code_map
 from app.robot.wpilog import APP_DEVICE_TYPE
 
 # ── Published figures, not preferences ───────────────────────────────────
@@ -404,9 +405,19 @@ def _flagged_subsystems(session_id: int) -> dict[str, str]:
     return out
 
 
+def _code_names() -> dict:
+    """The robot code's device names (R21), for devices the crew hasn't named.
+    A board must draw without them: any failure is no names."""
+    try:
+        return code_map.current_names(db)
+    except Exception:
+        return {}
+
+
 def motors(session_id: int) -> list[MotorRow]:
     """Per-CAN-device vitals, worst first."""
     rows: dict[int, MotorRow] = {}
+    names = _code_names()
     for r in db.fetchall(
             """SELECT d.id, d.device_type, d.can_id, d.label, s.name, se.v_max, se.v_min
                FROM series se JOIN signal s ON s.id = se.signal_id
@@ -415,7 +426,7 @@ def motors(session_id: int) -> list[MotorRow]:
                  AND s.name IN ('DeviceTemp','StatorCurrent','SupplyVoltage','Velocity')""",
             (session_id,)):
         row = rows.setdefault(r["id"], MotorRow(
-            r["label"] or f"{r['device_type']} {r['can_id']}",
+            code_map.display_name(r["label"], names, r["device_type"], r["can_id"]),
             r["can_id"], r["device_type"]))
         if r["name"] == "DeviceTemp":
             row.temp_c = r["v_max"]

@@ -754,6 +754,8 @@ class Engine:
                              data = excluded.data, updated_at = datetime('now')""",
                         (uid, data.get("title"), data.get("category"), data.get("sort"),
                          json.dumps(data)))
+                elif tbl in (tables.CODE_VERSION, tables.CODE_FACT, tables.CODE_NOTE):
+                    _apply_code(conn, tbl, uid, data)
                 elif tbl == tables.SYNC_VERDICT:
                     conn.execute(
                         """INSERT INTO sync_verdict (uid, data) VALUES (?, ?)
@@ -1191,6 +1193,72 @@ class Engine:
             self._saw(conn, docs.FILE, uid, ch["seq"])
             conn.execute("DELETE FROM sync_pending WHERE tbl = ? AND uid = ?", (ch["tbl"], uid))
         rep.applied.add(f"file:{uid.partition('/')[0]}")
+
+
+def _utc_iso(text) -> str | None:
+    """Home's UTC timestamps, normalised so the code map compares them as text."""
+    from app.robot.code_map import _iso, _utc
+    t = _utc(text)
+    return _iso(t) if t else None
+
+
+def _num(v):
+    try:
+        return float(v) if v is not None and v != "" else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(v):
+    try:
+        return int(v) if v is not None and v != "" else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _apply_code(conn, tbl: str, uid: str, data: dict) -> None:
+    """Land one of home's code-map rows (R21): `data` whole, query keys beside it."""
+    whole = json.dumps(data)
+    if tbl == tables.CODE_VERSION:
+        conn.execute(
+            """INSERT INTO code_version (uid, repo, season, sha, branch, committed_at, data)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (uid) DO UPDATE SET repo = excluded.repo, season = excluded.season,
+                 sha = excluded.sha, branch = excluded.branch,
+                 committed_at = excluded.committed_at, data = excluded.data,
+                 updated_at = datetime('now')""",
+            (uid, data.get("repo"), _int(data.get("season")),
+             str(data.get("sha") or "").lower() or None, data.get("branch"),
+             _utc_iso(data.get("committed_at")), whole))
+    elif tbl == tables.CODE_FACT:
+        cols = ("repo", "season", "subject_kind", "subject", "device_type", "can_id", "bus",
+                "signal", "key", "value", "value_num", "unit", "variant", "text", "path",
+                "line", "from_sha", "valid_from", "valid_to", "firm", "source")
+        vals = {c: data.get(c) for c in cols}
+        vals.update(season=_int(vals["season"]), can_id=_int(vals["can_id"]),
+                    line=_int(vals["line"]), value_num=_num(vals["value_num"]),
+                    valid_from=_utc_iso(vals["valid_from"]), valid_to=_utc_iso(vals["valid_to"]),
+                    firm=1 if vals["firm"] else 0,
+                    value=None if vals["value"] is None else str(vals["value"]))
+        conn.execute(
+            f"""INSERT INTO code_fact (uid, {', '.join(cols)}, data)
+                VALUES (?, {', '.join('?' for _ in cols)}, ?)
+                ON CONFLICT (uid) DO UPDATE SET
+                  {', '.join(f'{c} = excluded.{c}' for c in cols)},
+                  data = excluded.data, updated_at = datetime('now')""",
+            (uid, *(vals[c] for c in cols), whole))
+    else:
+        conn.execute(
+            """INSERT INTO code_note (uid, season, kind, subject, title, claim, status,
+                                      updated, data)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (uid) DO UPDATE SET season = excluded.season,
+                 kind = excluded.kind, subject = excluded.subject, title = excluded.title,
+                 claim = excluded.claim, status = excluded.status, updated = excluded.updated,
+                 data = excluded.data, updated_at = datetime('now')""",
+            (uid, _int(data.get("season")), data.get("kind"), data.get("subject"),
+             data.get("title"), data.get("claim"), data.get("status") or "draft",
+             _utc_iso(data.get("updated_at")), whole))
 
 
 def _now_iso() -> str:

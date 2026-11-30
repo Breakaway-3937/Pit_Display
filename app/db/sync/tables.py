@@ -65,6 +65,9 @@ SPECS: tuple[Spec, ...] = (
                           "stats", "started_at", "finished_at"), packed=("transcript",)),
     Spec("analysis_feedback", ("finding_id", "rating", "acted", "score", "note", "rated_at"),
          parent=("run_id", "analysis_run", "run_uid")),
+    # The crew's verdict on one of home's overnight code notes (R21), uid =
+    # the note's uid, so a note rated on two machines is one row.
+    Spec("code_note_feedback", ("rating", "acted", "note", "rated_at")),
 )
 BY_NAME = {s.name: s for s in SPECS}
 
@@ -100,8 +103,13 @@ BLOB_REQUEST, MACHINE_MANIFEST, SYNC_VERDICT = "blob_request", "machine_manifest
 # tables for the display, uid = dataset_key. Pulled only. Today the ONLY TBA
 # data home sends (Brayden, 2026-10-02).
 HOME_DATASET = "home_dataset"
+# The robot code as home read it (home/REQUESTS.md R21, app/robot/code_map.py):
+# commits where the map changed, line-checked facts on a timeline, and the
+# overnight review's notes. Pulled only; home queues none until these
+# constants are on pushed `main`.
+CODE_VERSION, CODE_FACT, CODE_NOTE = "code_version", "code_fact", "code_note"
 PULLED_ONLY = (TBA_EVENT, TBA_MATCH, TBA_TEAM, TBA_RIVAL, TBA_FACT, SYNC_VERDICT,
-               HOME_DATASET)
+               HOME_DATASET, CODE_VERSION, CODE_FACT, CODE_NOTE)
 
 
 def short_match_key(match_key: str) -> str:

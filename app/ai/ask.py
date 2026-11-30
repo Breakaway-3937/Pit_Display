@@ -25,10 +25,10 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from app.ai import checks
-from app.ai.pipeline import FAULT_GUIDE
+from app.ai.pipeline import FAULT_GUIDE, _code_brief
 
 # Bump when the prompt or the checks change what an answer can say.
-ASK_VERSION = 6      # 6: incidents and moment (the CSA's tools)
+ASK_VERSION = 7      # 6: incidents and moment (the CSA's tools); 7: the robot code (R21)
 _MATCH = re.compile(r"\b((?:qm|qf|sf|f|pm|em)\d{1,3})\b", re.I)
 
 ASK_SYSTEM = """You answer an FRC pit crew's questions about their robot's logs, during an event, \
@@ -58,6 +58,12 @@ read at one time.
 - The overview's vitals don't say which device a figure came from. To say which motor or \
 device ("hottest", "highest current"), call series_stats for that signal and use the device it \
 names for that figure. Never attach a device to a figure some other way.
+- code_context is what the robot code configured at the time of that log (a device's name and \
+role, the motor it follows, current limits, inversion, what a subsystem is for), with the file \
+and line: use it for "what is TalonFX 16", "what's the shooter's current limit", "where in the \
+code". code_notes is home's overnight review tying code lines to the logs. A fact with firm \
+false was matched by date: say "likely". Questions about earlier seasons' robots: code_context \
+only covers a log's own season; say the map is context, not a log.
 
 """ + FAULT_GUIDE
 
@@ -127,7 +133,7 @@ def _primer(toolbox, ledger: checks.Ledger, s: dict) -> str:
     does): the focused log's overview, faults, phases and the detector's
     findings (wear included)."""
     parts = [f"The question is most likely about {label(s)}, session_uid {s['uid']}."]
-    for name in ("session_overview", "faults", "match_phases", "anomalies"):
+    for name in ("session_overview", "faults", "match_phases", "anomalies", "code_context"):
         try:
             out = toolbox.call(name, {"session_uid": s["uid"]})
         except Exception as e:
@@ -139,6 +145,10 @@ def _primer(toolbox, ledger: checks.Ledger, s: dict) -> str:
             out = {k: out[k] for k in ("summary", "by_device") if k in out}
         if name == "session_overview":
             out = {k: v for k, v in out.items() if k != "session"}
+        if name == "code_context":
+            if not out.get("facts"):
+                continue
+            out = _code_brief(out)
         parts.append(f"{name} result:\n{json.dumps(out, default=str)}")
     return "\n\n".join(parts)
 
@@ -160,7 +170,7 @@ def device_numbers(ledger: checks.Ledger) -> dict[str, list[float]]:
 
     def walk(v) -> None:
         if isinstance(v, dict):
-            names = {str(v[k]) for k in ("device", "device_label") if v.get(k)}
+            names = {str(v[k]) for k in ("device", "device_label", "subject") if v.get(k)}
             if v.get("device_type") and v.get("can_id") is not None:
                 names.add(f"{v['device_type']} {v['can_id']}")
             names |= {str(d) for d in v.get("devices") or [] if isinstance(d, str)}

@@ -49,7 +49,10 @@ DEFAULT_QUESTION = "What should the pit crew look at before the next match?"
 #       finding (must_cover), and the guide says what they mean
 #   9 — the CSA: incidents across every log of the recording (the DS log too),
 #       each issue diagnosed on its own (diagnose.py) before the analyst writes
-PROMPT_VERSION = 11
+#  12 — the robot code (R21): code_context up front (names, followers, limits
+#       at the log's time, from home's map), code_notes; the prompt says how
+#       to use them
+PROMPT_VERSION = 12
 MAX_DIAGNOSE = 5          # issues diagnosed per run, worst first (each is a model call or two)
 
 # The context budget (measured on the two runs that overflowed 16k,
@@ -203,6 +206,13 @@ when the crew should see the trend.
 never_enabled is true, this was a pit or bench recording: say so first, and don't \
 present currents, temperatures or power-on faults as match problems. When it was \
 enabled, say which phase a problem happened in.
+- code_context (given up front when home has read the robot code) is what the code \
+configured for each device: its name and role, the motor it follows, its current \
+limits, inversion. Name a device by its code name with its id ("shooter follower, \
+TalonFX 16") when it has no device_label, and say where in the code to look (the \
+cite). A current at the configured limit is the limit doing its job, not a fault; \
+past it, or a follower not tracking its leader, is worth a finding. Facts with \
+firm false were matched by date: say "likely, per the code".
 
 """ + FAULT_GUIDE
 
@@ -573,6 +583,22 @@ def _shrink(obj, max_chars: int):
     return obj
 
 
+def _code_brief(cc: dict) -> dict:
+    """`code_context` compacted for the primer: one line per subject, the
+    cite kept (the crew's "where to look"), the result whole in the ledger."""
+    lines: dict[str, list[str]] = {}
+    for f in cc.get("facts") or []:
+        subj = f["subject"] + (f" [{f['bus']}]" if f.get("bus") else "") \
+            + (f" ({f['variant']})" if f.get("variant") else "")
+        val = f.get("text") if f["key"] == "intent" else \
+            f"{f['value']}{' ' + f['unit'] if f.get('unit') else ''}"
+        lines.setdefault(subj, []).append(
+            f"{f['key']} {val} ({f['cite']}{'' if f.get('firm') else ', likely'})")
+    return {"args": cc.get("args"), "code": cc.get("code"),
+            "devices": {k: "; ".join(v) for k, v in lines.items()},
+            "truncated": cc.get("truncated", False)}
+
+
 def _fit_primer(parts: list[tuple[str, dict]], max_chars: int) -> list[str]:
     """The up-front results as text, shrunk together to fit `max_chars`
     (six logs recorded together made a 28.5k-character primer, 2026-10-21)."""
@@ -784,6 +810,14 @@ def analyse(toolbox: Toolbox, sink: Sink, llm: Ollama, session_uids: list[str], 
             if "error" not in mc and mc.get("match"):
                 ledger.add("match_context", mc)
                 parts.append(("match_context", mc))
+            # What the robot code says about this log's devices (R21): names,
+            # followers, limits. Whole in the ledger (its figures are evidence),
+            # one line per device in the primer.
+            cc = optional("code_context")
+            if "error" not in cc and cc.get("facts"):
+                ledger.add("code_context", cc)
+                given.add(_dumps(["code_context", cc.get("args")]))
+                parts.append(("code_context", _code_brief(cc)))
         context = checks.context_numbers(*context_text)
 
         # ── the CSA: every issue in the recording, diagnosed on its own ────

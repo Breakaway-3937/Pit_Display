@@ -59,6 +59,7 @@ MARKERS = {
     "eq_preset": "UPGRADE-CHECK eq",
     "led_preset": "UPGRADE-CHECK led",
     "track": "UPGRADE-CHECK track",
+    "code_note_rating": "UPGRADE-CHECK note rating",
 }
 
 
@@ -80,6 +81,11 @@ def plant(conn: sqlite3.Connection) -> None:
                 (MARKERS["led_preset"], 1, 128, 180, "#BA141A"))
     cur.execute("INSERT INTO tracks (path, title) VALUES (?, ?)",
                 ("/tmp/upgrade-check.mp3", MARKERS["track"]))
+    # The crew's verdict on a note from home's overnight review (R21), on a
+    # schema that has it (the v9 database below predates it).
+    if cur.execute("SELECT 1 FROM sqlite_master WHERE name = 'code_note_feedback'").fetchone():
+        cur.execute("INSERT INTO code_note_feedback (uid, rating, note) VALUES (?, 'useful', ?)",
+                    ("note:upgradecheck0001", MARKERS["code_note_rating"]))
     conn.commit()
 
 
@@ -92,6 +98,7 @@ def survivors(conn: sqlite3.Connection) -> dict[str, bool]:
         ("eq_preset", "SELECT COUNT(*) FROM eq_presets WHERE name = ?"),
         ("led_preset", "SELECT COUNT(*) FROM led_presets WHERE name = ?"),
         ("track", "SELECT COUNT(*) FROM tracks WHERE title = ?"),
+        ("code_note_rating", "SELECT COUNT(*) FROM code_note_feedback WHERE note = ?"),
     ]
     for key, sql in q:
         try:
@@ -188,7 +195,8 @@ def main() -> int:
     up = database._Database(old_path)
     check("the v9 database upgrades", up.version > v10,
           f"v{up.version}")
-    check("its rows all survive", all(survivors(up._conn).values()) and all(
+    kept = {k: v for k, v in survivors(up._conn).items() if k != "code_note_rating"}
+    check("its rows all survive", all(kept.values()) and all(
         up.fetchone(f"SELECT COUNT(*) FROM {t}")[0] == n for t, n in rows_before.items()))
     no_uid = sum(up.fetchone(f"SELECT COUNT(*) FROM {t} WHERE uid IS NULL")[0] for t in rows_before)
     check("every team-owned row got a uid", no_uid == 0, f"{no_uid} without")

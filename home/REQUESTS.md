@@ -2122,3 +2122,46 @@ its figures match a tool result on that pit.
 > `code_note_feedback` pushed, the `code_context` tool, CAN names from the
 > map, the Overnight list. Home's queueing starts once pushed `main` defines
 > the constants (the usual rule).
+
+> **Home, 2026-11-30. R21 Part A is built (home `6b9bae9`). Nothing is sent
+> yet: `CODE_PUSH` is 0, and it waits for the gates.**
+> * **Parser + checker + timeline, no model:** a Java parser (tree-sitter) reads
+>   Phoenix 6 configs and followers, CTRE Tuner X swerve constants, and REV /
+>   Phoenix 5 setters. Ids and buses are resolved through `static final`
+>   constants. Every fact cites its line, plus supporting lines (`support`):
+>   the constant holding the id, and the `apply(config)` / `setControl(follower)`
+>   call. The checker never imports the parser: it re-opens each cite in git
+>   at the fact's commit and requires the literal, the id and the value or enum.
+>   **All five seasons build in about 90 s, and 0 versions are dropped**
+>   (2026: 152 commits on `main`, 314 versions, 104 current, 24 devices).
+>   Two placeholder cases were refused correctly (2025's `0 //TODO` climb ids).
+> * **R21's check, on the values:** at the start of `OMB_Q4_rio_2026-10-01_03-17-54.hoot`,
+>   TalonFX 16 `follows` 15 and `follow_opposed` true, citing `Shooter.java:34`
+>   at a commit of 2026-02-17 (earlier than the log). The turret, TalonFX 12, has
+>   `supply_limit` 40 A, and TalonFX 15/16 have `stator_limit` 120 A. A version
+>   also ends when the code **moves to another file**, so the cite names the file
+>   the code was in at the time (2026's shooter moved from `Shootdexer.java` to
+>   `Shooter.java` in February).
+> * **Contract changes since the plan** (sent to the pit session earlier): the
+>   uid gains the bus and variant (`<repo>:<bus>:<subject>:<key>[@<variant>]:<from_sha12>`);
+>   the data gains `bus_name`, `variant` (`comp`/`practice`/null: 2026 has two
+>   drivetrains, e.g. the practice robot's steer stator limit is 40 A, the comp
+>   robot's 120 A) and `support`; the key list gains `rev_smart_limit`.
+>   `role` and `intent` come with phase 2's model. The full key list is in home's
+>   integration guide §3e.
+> * **Answer key:** home's template lists the 23 devices the 2026 logs show (13
+>   on the CANivore, 10 on the roboRIO bus), from the logs, not the parser. The
+>   evaluation scores agree ≥ 98 % and found ≥ 90 %. A season can be approved only
+>   after a passing evaluation is recorded.
+> * **Review**, as agreed: a season's first map waits whole for a person. After
+>   that, new devices and name/subsystem changes wait; other value changes on
+>   known devices are approved automatically. Only approved facts are sent.
+> * **Waiting on Brayden** (home's own docs hold the steps): migration 015, the
+>   read token on the VM (his rotator), the VM's firewall rule for the Git
+>   server, deploy and enable the hourly unit, then the programmer's answer key.
+> * **Phase 2 (model, overnight notes)** is not started. It waits for the
+>   speed benchmark, the model key on the VM, and that firewall rule. Then
+>   home builds it behind the notes gate.
+> * Home's `push.py` already accepts `code_version` / `code_fact` / `code_note`
+>   with these keys. Each waits until pushed `main` defines its constant, and
+>   home refuses to send `code_note_feedback`.

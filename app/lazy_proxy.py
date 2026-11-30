@@ -44,3 +44,9 @@ class LazyProxy:
 
     def __setattr__(self, name: str, value) -> None:
         setattr(self._require(name), name, value)
+
+
+def ready(proxy: LazyProxy) -> bool:
+    """Has this singleton been initialised? For a widget that can live without
+    it (built in a check, or before the service): connect only when it has."""
+    return object.__getattribute__(proxy, "_real") is not None

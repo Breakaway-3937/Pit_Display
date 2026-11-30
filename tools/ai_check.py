@@ -1967,6 +1967,217 @@ def wear_section(uid: str) -> None:
     check("Ask the Pit reads the wear warnings up front", '"kind": "wear"' in primer)
 
 
+def code_section(uid: str) -> None:
+    """The robot code from home (R21): facts on a timeline, matched to a log by
+    time (or by its Git SHA), by bus and by robot; the code_context tool, the
+    primer, the CSA's code test, names, notes and the crew's ratings. Rows land
+    through the sync engine's own apply path, shaped as home pushes them."""
+    print("\nThe robot code (R21): home's map, matched to a log")
+    from app.ai import ask, csa, diagnose, pipeline, tools
+    from app.db import db
+    from app.db.sync import engine, tables
+    from app.robot import code_map
+
+    no_map = tools.code_context(uid)
+    check("before home's map arrives, code_context says so and gives nothing",
+          no_map.get("facts") == [] and "no code map" in no_map.get("note", ""), str(no_map))
+
+    repo, v1, v2 = "Breakaway-3937-2026", "a1" * 20, "b2" * 20
+    path = "src/main/java/frc/robot/subsystems/Shooter.java"
+
+    def fact(subject, key, value, *, bus="canivore", sha=v1, frm="2026-01-10T15:00:00Z",
+             to=None, num=None, unit=None, line=1, variant=None, firm=True, season=2026,
+             r=repo, p=path, text=None):
+        dtype, _, cid = subject.partition(" ")
+        uid_ = f"{r}:{bus}:{subject}:{key}{'@' + variant if variant else ''}:{sha[:12]}"
+        return uid_, {"repo": r, "season": season, "subject_kind": "device", "subject": subject,
+                      "device_type": dtype, "can_id": int(cid), "bus": bus, "key": key,
+                      "value": value, "value_num": num, "unit": unit, "variant": variant,
+                      "path": p, "line": line, "literal": value, "from_sha": sha,
+                      "valid_from": frm, "valid_to": to, "firm": firm, "source": "parsed",
+                      "text": text}
+
+    rows = [
+        (tables.CODE_VERSION, f"{repo}:{v1[:12]}", {"repo": repo, "season": 2026, "sha": v1,
+         "branch": "main", "committed_at": "2026-01-10T15:00:00Z", "summary": "shooter"}),
+        (tables.CODE_VERSION, f"{repo}:{v2[:12]}", {"repo": repo, "season": 2026, "sha": v2,
+         "branch": "main", "committed_at": "2026-08-15T15:00:00Z", "summary": "turret 30 A"}),
+        (tables.CODE_FACT, *fact("TalonFX 16", "follows", "15", num=15, line=42)),
+        (tables.CODE_FACT, *fact("TalonFX 16", "name", "shooter follower", line=50)),
+        (tables.CODE_FACT, *fact("TalonFX 15", "stator_limit", "120", num=120, unit="A",
+                                 line=211)),
+        (tables.CODE_FACT, *fact("TalonFX 12", "supply_limit", "40", num=40, unit="A",
+                                 line=164, to="2026-08-15T15:00:00Z")),
+        (tables.CODE_FACT, *fact("TalonFX 12", "supply_limit", "30", num=30, unit="A",
+                                 line=164, sha=v2, frm="2026-08-15T15:00:00Z", firm=False)),
+        (tables.CODE_FACT, *fact("TalonFX 2", "name", "front-left steer", line=12)),
+        (tables.CODE_FACT, *fact("TalonFX 1", "stator_limit", "120", num=120, unit="A",
+                                 variant="comp", p="generated/CompTunerConstants.java")),
+        (tables.CODE_FACT, *fact("TalonFX 1", "stator_limit", "40", num=40, unit="A",
+                                 variant="practice", p="generated/PracticeTunerConstants.java")),
+        # The same id on the other bus is another motor: never this log's.
+        (tables.CODE_FACT, *fact("TalonFX 16", "name", "rio decoy", bus="rio")),
+        # Another season is context only.
+        (tables.CODE_FACT, *fact("TalonFX 16", "name", "2025 shooter", season=2025,
+                                 r="Breakaway-3937-2025", sha="c3" * 20,
+                                 frm="2025-01-05T00:00:00Z")),
+        (tables.CODE_NOTE, "note:0123456789abcdef", {
+            "season": 2026, "kind": "noise_source", "subject": "Indexer",
+            "title": "The FIRE log line prints every loop",
+            "claim": "Indexer.java:88 prints on every setState call: 1165 lines in qm17.",
+            "code_cites": [{"repo": repo, "path": "src/main/java/frc/robot/subsystems/Indexer.java",
+                            "line": 88, "sha": v1, "literal": "setState called with"}],
+            "evidence": [{"tool": "incidents", "key": "count", "value": 1165}],
+            "updated_at": "2026-11-30T09:00:00Z", "status": "draft"}),
+    ]
+    with db.transaction() as c:
+        c.execute("UPDATE sync_guard SET applying = 1 WHERE id = 1")
+        for tbl, u, data in rows:
+            engine._apply_code(c, tbl, u, data)
+        c.execute("UPDATE sync_guard SET applying = 0 WHERE id = 1")
+    check("home's rows land through the sync engine (pulled only, nothing queued back)",
+          db.fetchone("SELECT COUNT(*) n FROM code_fact")["n"] == 10
+          and db.fetchone("SELECT COUNT(*) n FROM sync_outbox WHERE tbl LIKE 'code_%'")["n"] == 0)
+    check("the three tables are pulled only, applied by this build and caught up after an upgrade",
+          all(t in tables.PULLED_ONLY and t in tables.APPLIED
+              for t in (tables.CODE_VERSION, tables.CODE_FACT, tables.CODE_NOTE)))
+
+    # R21's own check: TalonFX 16 follows 15, cited at a commit no later than the log.
+    got = tools.code_context(uid, device_type="TalonFX", can_id=16)
+    f16 = {f["key"]: f for f in got.get("facts") or []}
+    check("R21: code_context(TalonFX 16) says it follows 15, Shooter.java:42 at a commit before the log",
+          f16.get("follows", {}).get("value") == "15"
+          and f16["follows"]["cite"] == f"frc/robot/subsystems/Shooter.java:42@{v1[:7]}"
+          and f16["follows"]["firm"] is True, str(got)[:300])
+    check("…the other bus's TalonFX 16 and the 2025 robot's aren't this log's",
+          f16.get("name", {}).get("value") == "shooter follower"
+          and "rio decoy" not in json.dumps(got) and "2025" not in json.dumps(got["facts"]))
+    check("…and it says the match is by time, roughly",
+          got["code"]["matched_by"] == "time" and got["code"]["season"] == 2026
+          and "rough" in got["code"]["how"])
+
+    t12 = {f["value"] for f in tools.code_context(uid, device_type="TalonFX", can_id=12)["facts"]}
+    check("the timeline: a July log gets the turret's 40 A limit, not August's 30 A", t12 == {"40"},
+          str(t12))
+    t1 = tools.code_context(uid, device_type="TalonFX", can_id=1)["facts"]
+    check("robot not told apart: both comp and practice facts, each marked",
+          sorted(f.get("variant") for f in t1) == ["comp", "practice"], str(t1))
+
+    # The roboRIO's serial settles which robot (home's robot_serial fact).
+    sid = tools._session_id(uid)
+    with db.transaction() as c:
+        rid = c.execute("SELECT id FROM device WHERE can_id = -1").fetchone()[0]
+        for name, text in (("SystemStats/SerialNumber", "03282B4C"),):
+            c.execute("INSERT OR IGNORE INTO signal (device_type, name, value_kind) "
+                      "VALUES ('Robot', ?, 'num')", (name,))
+            sg = c.execute("SELECT id FROM signal WHERE device_type = 'Robot' AND name = ?",
+                           (name,)).fetchone()[0]
+            c.execute("INSERT OR REPLACE INTO session_constant (session_id, device_id, signal_id, "
+                      "v_text) VALUES (?, ?, ?, ?)", (sid, rid, sg, text))
+        c.execute("UPDATE sync_guard SET applying = 1 WHERE id = 1")
+        engine._apply_code(c, tables.CODE_FACT, *fact("Robot 0", "robot_serial", "03282B4C",
+                                                       variant="comp")[0:2])
+        c.execute("UPDATE sync_guard SET applying = 0 WHERE id = 1")
+    t1 = tools.code_context(uid, device_type="TalonFX", can_id=1)
+    check("…with the serial in the log and home's robot_serial fact: the comp robot only",
+          [f.get("variant") for f in t1["facts"]] == ["comp"] and t1["code"]["variant"] == "comp",
+          str(t1)[:300])
+
+    # A logged Git SHA wins over the time.
+    with db.transaction() as c:
+        c.execute("INSERT OR IGNORE INTO signal (device_type, name, value_kind) "
+                  "VALUES ('Robot', 'RealMetadata/GitSHA', 'num')")
+        sg = c.execute("SELECT id FROM signal WHERE device_type = 'Robot' "
+                       "AND name = 'RealMetadata/GitSHA'").fetchone()[0]
+        c.execute("INSERT OR REPLACE INTO session_constant (session_id, device_id, signal_id, "
+                  "v_text) VALUES (?, ?, ?, ?)", (sid, rid, sg, v2))
+    by_sha = tools.code_context(uid, device_type="TalonFX", can_id=12)
+    check("a log carrying GitSHA is matched by it: the commit's 30 A, matched_by sha",
+          by_sha["code"]["matched_by"] == "sha" and
+          [f["value"] for f in by_sha["facts"]] == ["30"], str(by_sha)[:300])
+    with db.transaction() as c:
+        c.execute("DELETE FROM session_constant WHERE signal_id = ?", (sg,))
+
+    # Every device in the log when none is named; the primer's one line each.
+    whole = tools.code_context(uid)
+    subjects = {f["subject"] for f in whole["facts"]}
+    check("without a device: the log's own devices only (TalonFX 12, 15, 16 aren't in this log)",
+          subjects == {"TalonFX 1", "TalonFX 2"}, str(subjects))
+    brief = pipeline._code_brief(whole)
+    check("the primer gets one line per device, with the cite (and the robot's variant)",
+          brief["devices"].get("TalonFX 2 [canivore]", "").startswith(
+              "name front-left steer (frc/robot/subsystems/Shooter.java:12")
+          and "TalonFX 1 [canivore] (comp)" in brief["devices"], str(brief)[:400])
+
+    # Names: the crew's label wins; the code's fills an unnamed device.
+    names = code_map.current_names(db)
+    check("screens: a crew label wins, an unnamed device gets the code's name and its id",
+          code_map.display_name("Shooter Lead", names, "TalonFX", 16) == "Shooter Lead"
+          and code_map.display_name(None, names, "TalonFX", 2)
+          == "front-left steer (TalonFX 2)"
+          and code_map.display_name(None, names, "TalonFX", 9) == "TalonFX 9")
+
+    # The CSA: the busiest motor has no supply limit in the code.
+    class _Box:
+        def call(self, name, a):
+            return tools.call(name, a)
+    from app.ai import checks
+    lim = diagnose.code_limits(_Box(), uid, checks.Ledger())
+    issue = {"primary": "brownout", "kinds": ["brownout"], "count": 1}
+    busy = lambda dt, cid: {"readings": {"most_supply_current": [
+        {"device": f"{dt} {cid}", "device_type": dt, "can_id": cid, "supply_a_max": 90.0,
+         "bus": "CANivore"}]}, "code": lim}
+    # TalonFX 15 isn't in this log, so its fact isn't in `lim`: plant the shape directly.
+    held, why = csa._test({"code_unlimited": True}, issue,
+                          {**busy("TalonFX", 15), "code": {"TalonFX 15": {
+                              "stator_limit": (120.0, "Shooter.java:211@a1a1a1a")}}})
+    check("CSA: the busiest motor with no supply limit in the code supports current draw",
+          held is True and "no supply current limit" in why, why)
+    held, why = csa._test({"code_unlimited": True}, issue,
+                          {**busy("TalonFX", 12), "code": {"TalonFX 12": {
+                              "supply_limit": (40.0, "Shooter.java:164@a1a1a1a")}}})
+    check("…a limited one argues nothing for it, and says the limit and where",
+          held is False and "40 A" in why and "Shooter.java:164" in why, why)
+    held, _ = csa._test({"code_unlimited": True}, issue, busy("TalonFX", 9))
+    check("…and with no code for that motor, the test can't say", held is None)
+
+    # Ask the Pit: a figure beside a device is checked against rows about it.
+    led = checks.Ledger()
+    led.add("code_context", got)
+    check("Ask's device check reads code facts as rows about their device",
+          15.0 in ask.device_numbers(led).get("talonfx 16", []))
+
+    # Overnight notes and the crew's verdict, which syncs home.
+    notes = tools.code_notes(season=2026)
+    check("code_notes lists home's note with its code cite and evidence",
+          len(notes["notes"]) == 1 and notes["notes"][0]["code_cites"][0]["line"] == 88)
+    with db.transaction() as c:
+        code_map.set_rating(c, "note:0123456789abcdef", "useful")
+        code_map.set_acted(c, "note:0123456789abcdef", True)
+    q = db.fetchone("SELECT op FROM sync_outbox WHERE tbl = 'code_note_feedback' "
+                    "AND uid = 'note:0123456789abcdef'")
+    fb = db.fetchone("SELECT rating, acted FROM code_note_feedback")
+    check("rating a note is a synced row (uid = the note's), queued for home",
+          q is not None and q["op"] == "upsert" and fb["rating"] == "useful" and fb["acted"] == 1)
+    from app.db.sync.tables import BY_NAME, serialize
+    wire = serialize(db._conn, BY_NAME["code_note_feedback"], "note:0123456789abcdef")
+    check("…and its wire form is the verdict, nothing local",
+          wire == {"rating": "useful", "acted": 1, "note": None,
+                   "rated_at": wire.get("rated_at")} and wire.get("rated_at"), str(wire))
+    check("a withdrawn note leaves the list",
+          _withdrawn_hides(db, engine, tables, code_map))
+
+
+def _withdrawn_hides(db, engine, tables, code_map) -> bool:
+    row = db.fetchone("SELECT data FROM code_note WHERE uid = 'note:0123456789abcdef'")
+    data = {**json.loads(row["data"]), "status": "withdrawn"}
+    with db.transaction() as c:
+        c.execute("UPDATE sync_guard SET applying = 1 WHERE id = 1")
+        engine._apply_code(c, tables.CODE_NOTE, "note:0123456789abcdef", data)
+        c.execute("UPDATE sync_guard SET applying = 0 WHERE id = 1")
+    return code_map.notes(db) == []
+
+
 def mcp_section(uid: str) -> None:
     """`main.py --mcp`, spoken to as a host would: newline-delimited JSON-RPC on stdio."""
     import subprocess
@@ -1989,8 +2200,9 @@ def mcp_section(uid: str) -> None:
               init["result"]["protocolVersion"] == "2025-06-18"
               and "tools" in init["result"]["capabilities"])
         names = [t["name"] for t in rpc(2, "tools/list")["result"]["tools"]]
-        check("it lists the fifteen tools and the two analysis ones",
-              len(names) == 17 and "anomalies" in names and "wear" in names
+        check("it lists the seventeen tools and the two analysis ones",
+              len(names) == 19 and "anomalies" in names and "wear" in names
+              and "code_context" in names and "code_notes" in names
               and "analysis_scoreboard" in names
               and "match_context" in names and "match_phases" in names, ", ".join(names))
         got = rpc(3, "tools/call", {"name": "faults", "arguments": {"session_uid": uid}})
@@ -2134,6 +2346,7 @@ def main() -> int:
     wear_section(uid)
     playbook_section(uid)
     csa_section(uid)
+    code_section(uid)
     mcp_section(uid)
     if opts.model or opts.engine == "llama":
         from app.ai.pipeline import DEFAULT_QUESTION

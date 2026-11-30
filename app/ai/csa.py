@@ -29,7 +29,10 @@ issue), `{"kinds_any": [...]}`, `{"count_gte": n}` (occurrences),
 the issue: console spam behind a loop stall minutes later), `{"recurring_gte": n}` (it happened in at least n of the robot's earlier
 recordings, `incidents.history`: a cause that travels with the robot, not
 one battery or one field), `{"none_of": [...]}` (none of these happened: how "it was the DS side" is
-argued, by the absence of every robot-side cause). A test on the issue's own
+argued, by the absence of every robot-side cause), `{"code_unlimited": True}`
+(the motors drawing the most supply current at the worst moment have no
+supply current limit in the robot code, per home's map, R21: `moment["code"]`
+is `{"TalonFX 15": {"stator_limit": (120.0, cite), …}}`). A test on the issue's own
 kind is skipped: it always holds, so it's no evidence (a real run took
 "disabled mid-match" as proof of its own cause, 2026-11-03).
 
@@ -70,7 +73,8 @@ KB: list[dict] = [
          {"id": "current_draw", "cause": "the robot drew more current than the battery can "
                                          "hold up",
           "supports": [{"reading": "total_current_a", "gt": 180},
-                       {"reading": "hardest_motor_a", "gt": 80}, {"recurring_gte": 3}],
+                       {"reading": "hardest_motor_a", "gt": 80}, {"recurring_gte": 3},
+                       {"code_unlimited": True}],
           "against": [{"reading": "total_current_a", "lt": 100}],
           "check": "set supply/stator current limits on the drive and the big mechanisms; "
                    "WPILib budgets about 180 A sustained, and four drive motors slipping can "
@@ -474,6 +478,23 @@ def _test(t: dict, issue: dict, moment: dict) -> tuple[bool | None, str]:
             return None, "too few earlier recordings to say"
         return b["in"] >= t["recurring_gte"], (
             f"it happened in {b['in']} of the last {b['of']} recordings before this one")
+    if "code_unlimited" in t:
+        code = (moment or {}).get("code")
+        busy = r.get("most_supply_current") or r.get("hardest_motors") or []
+        if not code or not busy:
+            return None, "no code map for these motors"
+        free, held = [], []
+        for m in busy:
+            facts = code.get(f"{m.get('device_type')} {m.get('can_id')}")
+            if facts is None:
+                continue
+            lim = facts.get("supply_limit")
+            (held if lim else free).append(
+                f"{m['device']} supply limit {lim[0]:g} A ({lim[1]})" if lim else
+                f"{m['device']} has no supply current limit in the code")
+        if not free and not held:
+            return None, "the code map doesn't cover these motors"
+        return bool(free), "; ".join(free or held)
     if "phase" in t:
         return t["phase"] in (issue.get("phases") or []), f"phases {issue.get('phases')}"
     if "duration_gte" in t:

@@ -35,6 +35,7 @@ from app import brand
 from app.admin import admin
 from app.config import config
 from app.db import db
+from app.robot import code_map
 from app.robot import (
     ImportError_, batch, delete_session, owlet, repository as repo,
 )
@@ -52,6 +53,7 @@ SUBSYSTEMS = ["", "Drivetrain", "Shooter", "Intake", "Indexer", "Climber",
 # Column indices for the CAN map table — named so adding a column does not
 # mean hunting for bare integers.
 _COL_TYPE, _COL_CANID, _COL_DETECTED, _COL_NAME, _COL_SUBSYSTEM, _COL_USED = range(6)
+_ROLE_SUGGESTED = Qt.ItemDataRole.UserRole + 1     # the code's name in an unnamed cell
 
 
 class _ImportWorker(QThread):
@@ -363,6 +365,11 @@ class RobotLogPanel(QWidget):
         # Sessions and CAN names also arrive by sync; without this the list
         # stayed empty until a restart while the boards already showed the log.
         config.logs_changed.connect(self.refresh)
+        # The robot code's names arrive from home by sync (R21).
+        from app.db.sync.service import sync
+        from app.lazy_proxy import ready
+        if ready(sync):
+            sync.applied.connect(self._on_sync_applied)
         self._apply_lock(admin.unlocked)
         self.refresh()
 
@@ -553,6 +560,10 @@ class RobotLogPanel(QWidget):
         self._loading = True
         try:
             devices = repo.devices()
+            try:
+                code_names = code_map.current_names(db)
+            except Exception:                 # the map is a nicety; the table must draw
+                code_names = {}
             self._table.setRowCount(len(devices))
             for r, dv in enumerate(devices):
                 t = QTableWidgetItem(dv.device_type)
@@ -575,10 +586,17 @@ class RobotLogPanel(QWidget):
                     det.setToolTip("Reported by the controller via ConnectedMotor.")
                 self._table.setItem(r, _COL_DETECTED, det)
 
-                name = QTableWidgetItem(dv.label)
+                # Unnamed by the crew: the robot code's name, greyed (R21).
+                # It's a suggestion, never saved as the crew's label.
+                suggested = None if dv.label else code_names.get((dv.device_type, dv.can_id))
+                name = QTableWidgetItem(dv.label or suggested or "")
                 name.setData(Qt.ItemDataRole.UserRole, dv.id)
+                name.setData(_ROLE_SUGGESTED, suggested)
                 if not dv.label:
                     name.setForeground(Qt.GlobalColor.gray)
+                if suggested:
+                    name.setToolTip("The robot code's name for it (from home's map). "
+                                    "Type a name to use your own.")
                 self._table.setItem(r, _COL_NAME, name)
 
                 sub = QTableWidgetItem(dv.subsystem)
@@ -637,6 +655,10 @@ class RobotLogPanel(QWidget):
         finally:
             self._loading = False
 
+    def _on_sync_applied(self, applied) -> None:
+        if "code_fact" in applied:
+            self.refresh()
+
     # ── CAN map editing ───────────────────────────────────────────────────
 
     def _on_item_changed(self, item: QTableWidgetItem):
@@ -645,7 +667,10 @@ class RobotLogPanel(QWidget):
         device_id = item.data(Qt.ItemDataRole.UserRole)
         if device_id is None:
             return
-        name = self._table.item(item.row(), _COL_NAME).text()
+        cell = self._table.item(item.row(), _COL_NAME)
+        name = cell.text()
+        if name and name == cell.data(_ROLE_SUGGESTED):
+            name = ""                     # the code's suggestion, not the crew's label
         sub = self._table.item(item.row(), _COL_SUBSYSTEM).text()
         repo.set_device_name(device_id, name, sub)
         self._loading = True

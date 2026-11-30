@@ -51,7 +51,7 @@ from app.ai.ollama import LOOP_PENALTY
 DIAGNOSE_VERSION = 1
 MAX_TOOL_CALLS = 3
 ANSWER_TOKENS = 700         # a diagnosis is a few sentences of JSON
-TOOLS = ("moment", "series_1s", "faults", "list_signals", "series_stats")
+TOOLS = ("moment", "series_1s", "faults", "list_signals", "series_stats", "code_context")
 CONFIDENCE = ("high", "medium", "low")
 
 SYSTEM = """\
@@ -201,6 +201,54 @@ def _a(v) -> str:
     return f"{v:.0f} A" if isinstance(v, (int, float)) else "?"
 
 
+_LIMIT_KEYS = ("supply_limit", "stator_limit", "rev_smart_limit", "follows", "name")
+
+
+def code_limits(toolbox, session_uid: str, ledger: checks.Ledger) -> dict:
+    """The robot code's limits and roles per motor at this log's time (R21),
+    `{"TalonFX 15": {"stator_limit": (120.0, "Shooter.java:211@abc1234"), …}}`,
+    from `code_context` (in the ledger, so its figures are evidence). Empty
+    when home's map hasn't arrived or the toolbox has no such tool."""
+    try:
+        cc = toolbox.call("code_context", {"session_uid": session_uid})
+    except Exception:
+        return {}
+    if not isinstance(cc, dict) or not cc.get("facts"):
+        return {}
+    if not ledger.matching("code_context", cc.get("args")):
+        ledger.add("code_context", cc)
+    out: dict[str, dict] = {}
+    for f in cc["facts"]:
+        if f["key"] in _LIMIT_KEYS and (f.get("variant") in (None, "comp")):
+            val = f.get("value_num") if f.get("value_num") is not None else f.get("value")
+            out.setdefault(f["subject"], {}).setdefault(f["key"], (val, f["cite"]))
+    return out
+
+
+def _code_line(issue: dict, motors: list[dict]) -> str | None:
+    """What the code configured for the motors named, in one line (R21)."""
+    code = issue.get("code") or {}
+    parts = []
+    for m in motors:
+        facts = code.get(f"{m.get('device_type')} {m.get('can_id')}")
+        if not facts:
+            continue
+        bits = []
+        if facts.get("name"):
+            bits.append(str(facts["name"][0]))
+        for k, unit in (("supply_limit", " A supply"), ("stator_limit", " A stator"),
+                        ("rev_smart_limit", " A smart")):
+            if facts.get(k):
+                bits.append(f"{facts[k][0]:g}{unit} limit ({facts[k][1]})")
+        if facts.get("follows"):
+            bits.append(f"follows {facts['follows'][0]:g}" if isinstance(facts["follows"][0], float)
+                        else f"follows {facts['follows'][0]}")
+        if "supply_limit" not in facts and "rev_smart_limit" not in facts:
+            bits.append("no supply limit in the code")
+        parts.append(f"{m['device']}: " + ", ".join(bits))
+    return ("in the code: " + "; ".join(parts)) if parts else None
+
+
 def measured(issue: dict) -> list[str]:
     """What the logs show about an issue, in words, by code: which motors,
     which bus, how much. Shown to the model to reason from and to the crew
@@ -220,6 +268,9 @@ def measured(issue: dict) -> list[str]:
         if fed:
             out.append("most supply current then: " + ", ".join(
                 f"{m['device']} {_a(m['supply_a_max'])} ({m['bus']})" for m in fed))
+        line = _code_line(issue, fed or r.get("hardest_motors") or [])
+        if line:
+            out.append(line)
         elif r.get("hardest_motors"):
             out.append("hardest-working motors then (stator): " + ", ".join(
                 f"{m['device']} {_a(m['stator_a_max'])}" + (f" ({m['bus']})" if m.get("bus") else "")
@@ -274,7 +325,11 @@ def diagnose(toolbox, llm, model: str, session_uid: str, issue: dict, ledger: ch
              on_step=None, retries: int = 1) -> Diagnosis:
     t0 = time.monotonic()
     step = on_step or (lambda _m: None)
-    candidates = csa.match(issue, {"readings": issue.get("readings") or {}}, confirmed)
+    code = code_limits(toolbox, session_uid, ledger)
+    if code:
+        issue = {**issue, "code": code}
+    candidates = csa.match(issue, {"readings": issue.get("readings") or {}, "code": code},
+                           confirmed)
     d = Diagnosis(issue=issue["id"], candidates=candidates)
     if not candidates:
         d.why = "no entry in the CSA knowledge covers this kind yet"

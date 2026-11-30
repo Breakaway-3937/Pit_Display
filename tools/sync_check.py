@@ -700,6 +700,63 @@ def run(tmp: Path, url: str, pit_token: str, home_token: str) -> None:
     check("and then nothing more to move", ra.pushed == rb.pushed == 0,
           f"A {ra.pushed}, B {rb.pushed}")
 
+    print("\nThe robot code from home (R21): the map, a note, the crew's verdict")
+    home_r21 = HubClient(url, home_token, "home", "home", "check")
+    fact = {"repo": "Breakaway-3937-2026", "season": 2026, "subject_kind": "device",
+            "subject": "TalonFX 16", "device_type": "TalonFX", "can_id": 16, "bus": "rio",
+            "bus_name": "", "key": "follows", "value": "15", "value_num": 15, "unit": None,
+            "variant": None, "path": "src/main/java/frc/robot/subsystems/Shooter.java",
+            "line": 42, "line_end": 42, "literal": "new Follower(Constants.Shootdexer.SHOOTER_LEAD_CAN_ID",
+            "support": [{"path": "src/main/java/frc/robot/utility/Constants.java", "line": 37,
+                         "line_end": 37, "literal": "SHOOTER_LEAD_CAN_ID = 15", "role": "id"}],
+            "text": "follows the shooter lead", "from_sha": "a1" * 20, "to_sha": None,
+            "valid_from": "2026-01-10T15:00:00Z", "valid_to": None, "firm": True,
+            "source": "parsed", "cite": None, "extractor": "parser-1",
+            "checked_at": "2026-11-30T12:00:00Z"}
+    home_r21.push([
+        {"tbl": "code_version", "uid": "Breakaway-3937-2026:a1a1a1a1a1a1", "op": "upsert",
+         "base": 0, "data": {"repo": "Breakaway-3937-2026", "season": 2026, "sha": "a1" * 20,
+                             "branch": "main", "committed_at": "2026-01-10T15:00:00Z",
+                             "parent_sha": None, "summary": "shooter", "facts_changed": 1}},
+        {"tbl": "code_fact", "uid": "Breakaway-3937-2026:rio:TalonFX 16:follows:a1a1a1a1a1a1",
+         "op": "upsert", "base": 0, "data": fact},
+        {"tbl": "code_note", "uid": "note:checkcheckcheck1", "op": "upsert", "base": 0,
+         "data": {"season": 2026, "kind": "noise_source", "subject": "Indexer",
+                  "title": "A log line every loop", "claim": "printed 1165 times",
+                  "code_cites": [], "evidence": [], "sessions": [],
+                  "first_seen_at": "2026-11-30T09:00:00Z", "updated_at": "2026-11-30T09:00:00Z",
+                  "night": "n1", "model": "m", "prompt_version": 1, "status": "draft"}}],
+        force=True)
+    a.sync()
+    check("home's code map and note land on a pit, queryable, nothing sent back",
+          a.one("SELECT value FROM code_fact WHERE subject = 'TalonFX 16' AND key = 'follows'")
+          == "15"
+          and a.one("SELECT valid_from FROM code_fact") == "2026-01-10T15:00:00Z"
+          and a.one("SELECT sha FROM code_version") == "a1" * 20
+          and a.one("SELECT title FROM code_note") == "A log line every loop"
+          and a.one("SELECT COUNT(*) FROM sync_outbox WHERE tbl IN "
+                    "('code_version', 'code_fact', 'code_note')") == 0)
+    a.sql("INSERT INTO code_note_feedback (uid, rating) VALUES ('note:checkcheckcheck1', 'useful')")
+    a.sync(); b.sync()
+    check("the crew's verdict on a note reaches the other pit (and the hub, for home)",
+          b.one("SELECT rating FROM code_note_feedback WHERE uid = 'note:checkcheckcheck1'")
+          == "useful")
+    b.sql("UPDATE code_note_feedback SET rating = 'wrong', acted = 1 "
+          "WHERE uid = 'note:checkcheckcheck1'")
+    b.sync(); a.sync()
+    check("…and a change of mind comes back: one row per note everywhere",
+          a.one("SELECT rating || acted FROM code_note_feedback") == "wrong1"
+          and a.one("SELECT COUNT(*) FROM code_note_feedback") == 1)
+    home_r21.push([{"tbl": "code_fact",
+                    "uid": "Breakaway-3937-2026:rio:TalonFX 16:follows:a1a1a1a1a1a1",
+                    "op": "delete", "base": 0, "data": None}], force=True)
+    a.sync()
+    check("a fact home withdraws (its nightly self-audit) leaves the pit",
+          a.one("SELECT COUNT(*) FROM code_fact") == 0)
+    ra, rb = a.sync(), b.sync()
+    check("and then nothing more to move", ra.pushed == rb.pushed == 0,
+          f"A {ra.pushed}, B {rb.pushed}")
+
     print("\nHome")
     home = HubClient(url, home_token, "home", "home", "check")
     target = b.one("SELECT uid FROM checklist WHERE name = 'Load Out'")
