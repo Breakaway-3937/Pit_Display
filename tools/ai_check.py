@@ -1989,6 +1989,15 @@ def code_section(uid: str) -> None:
           and named["OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot"]
           == ("CANivore", "hoot:06C94CC63353385320202034153103FF"), str(named))
 
+    from app.robot.naming import parse_log_name
+    pre = parse_log_name("OMB_Q16_rio_2026-10-01_19-11-14.hoot")
+    cv = parse_log_name("OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot")
+    check("a prefixed name still gives its start time, serial and match (else no clock, no code map)",
+          pre.started == "2026-10-01 19:11:14" and pre.match_key == "qm16"
+          and cv.serial == "06C94CC63353385320202034153103FF" and cv.match_key == "qm1"
+          and parse_log_name("rio_2026-10-01_22-51-25.hoot").match_key is None,
+          f"{pre} {cv}")
+
     no_map = tools.code_context(uid)
     check("before home's map arrives, code_context says so and gives nothing",
           no_map.get("facts") == [] and "no code map" in no_map.get("note", ""), str(no_map))

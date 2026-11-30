@@ -110,6 +110,7 @@ side effect. `main.py` does this at the top.
 | 13 | `_v13_tba` | `tba_event`, `tba_match`: TheBlueAlliance rows home pushes; pulled only. See [Analysis](#analysis) |
 | 14 | `_v14_session_origin` | `log_session.origin`, `origin_name`: the machine a session was imported on. Local cache of a hub fact; doesn't sync |
 | 15 | `_v15_tba_feeds` | `tba_team`, `tba_rival`, `tba_fact`: home's award feeds; pulled only |
+| 20 | `_v20_prefixed_log_names` | fills `started_at`, `device_serial`, `match_key` (never overwriting) on logs imported under a prefixed name (`OMB_Q16_rio_…`), which got none: they sat off every clock |
 | 19 | `_v19_code_map` | `code_version`, `code_fact`, `code_note`: the robot code as home read it (R21), pulled only; `code_note_feedback`: the crew's verdict on a note, synced (uid = the note's uid) |
 | 18 | `_v18_log_fingerprint` | `log_session.source_sha256`, `source_head_sha256`, `source_header`: a log's identity is its contents (every byte; the first 64 KiB; the header text), never its name. Carried in bundles |
 | 17 | `_v17_home_dataset` | `home_dataset`: home's standard datasets (R10/R11), pulled only; shown once cleared (`datasets` team setting) |

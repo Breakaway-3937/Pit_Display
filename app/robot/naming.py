@@ -46,6 +46,9 @@ NAMED_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A match tag standing alone in a prefix word: "Q16", "qf2", "E3".
+PREFIX_MATCH_RE = re.compile(r"^(?P<mtype>qf|sf|q|f|e|p)(?P<mnum>\d+)_", re.IGNORECASE)
+
 DLM_RE = re.compile(
     r"^FRC_"
     r"(?P<Y>\d{4})(?P<mo>\d{2})(?P<d>\d{2})_"
@@ -151,6 +154,19 @@ def parse_log_name(name: str) -> LogMeta:
             started=f"20{m.group('y')}-{m.group('mo')}-{m.group('d')} "
                     f"{m.group('h')}:{m.group('mi')}:{m.group('s')}",
             match_key=_match_key(m))
+
+    # A name someone prefixed when copying it off the robot: "OMB_Q16_rio_
+    # 2026-10-01_19-11-14", "OMB_Q1_06C94…_…" (9 of the team's hoots,
+    # 2026-11-30, which imported with no start time, so nothing could put
+    # them on a clock). Drop leading words until a known name is left; a
+    # match in the prefix ("Q16") is the crew's own tag.
+    head, sep, rest = stem.partition("_")
+    if sep and rest:
+        inner = parse_log_name(rest)
+        if inner.started:
+            tag = PREFIX_MATCH_RE.search(head + "_")
+            key = inner.match_key or (_match_key(tag) if tag else None)
+            return LogMeta(serial=inner.serial, started=inner.started, match_key=key)
 
     return LogMeta()
 

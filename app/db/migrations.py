@@ -949,3 +949,30 @@ def _v19_code_map(conn: sqlite3.Connection) -> None:
         END;
         """
     )
+
+
+@register_migration
+def _v20_prefixed_log_names(conn: sqlite3.Connection) -> None:
+    """
+    Logs imported with a prefixed name ("OMB_Q16_rio_2026-10-01_19-11-14",
+    9 of the team's hoots) got no start time, serial or match: the name parser
+    only knew names that start with the bus. With no start they sat off every
+    clock (no recording, no incidents, no code map). `naming.parse_log_name`
+    now reads past the prefix; this fills what's missing on rows already
+    here. It never overwrites a value (a crew's own match tag wins). Uses the
+    parser, not a frozen copy: a row this fixes stays fixed, and a later
+    parser can only read more names, not fewer.
+    """
+    from app.robot.naming import parse_log_name
+    rows = conn.execute("SELECT id, source_name, started_at, device_serial, match_key "
+                        "FROM log_session WHERE started_at IS NULL "
+                        "AND source_name IS NOT NULL").fetchall()
+    for r in rows:
+        meta = parse_log_name(r[1])
+        if not meta.started:
+            continue
+        conn.execute(
+            "UPDATE log_session SET started_at = ?, "
+            "device_serial = COALESCE(device_serial, ?), "
+            "match_key = COALESCE(match_key, ?) WHERE id = ?",
+            (meta.started, meta.serial, meta.match_key, r[0]))
