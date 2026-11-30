@@ -10,13 +10,60 @@ the home machine only.
 | Piece | Runs on | Code lives in | Deployed by |
 |---|---|---|---|
 | Sync hub (`sync.bh-stack.com`) | Cloudflare: Worker + one Durable Object + R2 bucket `pit-sync` | pit repo, `sync-hub/` | `npm run deploy` from a machine logged in to wrangler (the dev Mac) |
-| Home agent (mirror, archive, push queue) | home machine | home project | home session |
-| MCP server + Ollama pipeline | home machine | home project | home session |
+| Home agent (mirror, archive, push queue) and the TBA jobs | a Linux VM on the home server, one systemd service (since 2026-09-30) | home project, importing its own clone of this repo's `main` | the home repo's deploy script, run from the dev Mac; it asks for the VM's login and sudo each time |
+| Home analysis runs (`python -m pit.analysis`) | the dev Mac at home, on demand | home project + this repo's `app/ai/` | home session, only on Brayden's OK when a run publishes |
+| MCP server | built, **disabled** (R4) | home project | — |
+| Git mirror of every Breakaway-3937 repo, plus a nightly GitHub archive | a container on the home server, LAN-only (from 2026-11-28) | home lab | Brayden |
+| Home LLM endpoint | a container on the home server, LAN-only, key-protected (from 2026-11-28) | home lab | Brayden |
 | Pit machines | the pit laptops | pit repo, `app/db/sync/` | the app's self-update |
 
 **Everything irreplaceable is at home:** the SQL Server database and the
 blob archive folder. The hub can be rebuilt from them; the pits hold copies
 of the team rows and whatever logs they pulled.
+
+## Home infrastructure (2026-11-28 onwards)
+
+The home lab grew two services, planned 2026-11-28 in a thread on the home
+PC (`Central_Home`). Both were answering on the LAN on 2026-11-30; neither is
+wired into the pit chain yet. Their addresses, logins and tokens are home's
+and never belong in this repo.
+
+* **A Git server (Forgejo LTS) mirrors every Breakaway-3937 repo hourly**,
+  pull-only, and a **nightly archive keeps GitHub's issues, PRs, reviews,
+  releases and wikis as JSON**, so a model can read the reasoning behind the
+  code, not just the code. Sign-in is required to read anything. A force-push
+  on GitHub reaches the mirror within the hour; the server's nightly backups
+  are the undo.
+* **A home LLM endpoint, OpenAI-compatible, behind one router**: a large
+  model on the server (slow, much stronger than the pits' Qwen3-8B), and a
+  fast lane on the home PC's GPU when it isn't busy. Benchmarks and the model
+  choice are still open on home's side.
+
+**Rules Brayden set for the home side (2026-11-28), and what each touches
+here:**
+
+| Rule | For the pit side |
+|---|---|
+| **No cloud model at home, ever.** Every home model runs in the house | The pits' analysis is local already (bundled engine, Qwen3-8B); a home lane for it would be a home model too |
+| **No inbound connections** to the house (no port forwards, no tunnels to these services) | The pits never call the Git server or the LLM directly. Anything they produce reaches the pits the existing way: a row or file through the hub |
+| **Secrets live only in the home password vault.** A model never sees one in a prompt; logs are scrubbed first | As today: `secrets/` + `credentials.read()` here, and `spool.scrub` on everything a pit reports |
+| **A model drafts; a person approves** anything that changes state | As today: `checks.py` decides, and a run that publishes to every pit needs Brayden's OK |
+| **The home LLM is judged by an evaluation harness on real tasks**, not leaderboards. "Pit log analysis" is one of its tasks (find the freeze cause, as in the 2026-10-25 case) | Suggested (not decided): a home model joins the analysis chain after it beats today's on the crew's rated runs |
+
+**Server work is taught, not done.** For the VM, the Git server and the LLM
+container, a Claude session explains each step and Brayden runs it, unless
+he hands over a credential for one use. A session never stores that
+credential (no file, `.env`, memory or log) and asks again next time.
+
+**Proposed, not decided (2026-11-30):** a nightly bundle of this repo's
+docs (`CLAUDE.md`, `home/*.md`, the other `.md` files; never code or `.env`),
+built at home from the mirror, scanned for secrets, and synced to the pits as
+a file row for Ask the Pit to cite. It needs a pit-side change, so it would be
+a new request here. The plan calls it "R18", but that number is taken
+("Sync files now"). Brayden also asked home (2026-11-30) where the stronger
+home model fits in the analysis chain, now that the code and its history sit
+next to the logs of what the robot did. That proposal is home's to write, and
+it comes back here as a request. See `IDEAS.md`.
 
 ## Daily: is it healthy?
 

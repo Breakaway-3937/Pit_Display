@@ -213,3 +213,29 @@ table (`research_page`: url, fetched_at, text) and one doc (`csa_researched`).
 pushes the drafts as a synced doc, which would spare the pit machines
 entirely; how many drafts a crew will actually review; CTRE's and Chief
 Delphi's terms for automated searching (keep it to a few queries a gap).
+
+## Home brings the code's intent and a stronger model (proposed by home's plans, 2026-11-28/30)
+
+Home now mirrors every Breakaway-3937 repo, plus GitHub's issues, PRs and
+reviews as JSON, and runs a local model much stronger (and slower) than the
+pits' Qwen3-8B (`home/OPERATIONS.md`, "Home infrastructure"). Together they
+put **what the robot code is meant to do** next to **what the logs say it
+did**. Two shapes, neither decided:
+
+* **A docs bundle for Ask the Pit.** Home builds it nightly from the mirror
+  (this repo's `.md` files only; never code or `.env`), refuses it if a
+  secret scan matches, and ships it as an ordinary synced `file` row (night
+  window, `transfer.py`). The pit unpacks it, lets `ask.py` cite it, and shows
+  the bundle's date and commits in Diagnostics. Uses: the file-row path, the
+  Ask primer, the context budget (`pipeline._fit`). This needs a new request
+  number: home's plan says "R18", which is taken.
+* **The home model in the analysis chain.** For example, a second pass at
+  home over a published board, or the researcher (above), able to read the
+  robot code a fault points at. Its output reaches the pits the existing way:
+  `analysis_board` rows from home, checked by `checks.py` like any run.
+  Brayden asked home for the chain on 2026-11-30; the design comes back as a
+  request.
+
+**Open questions:** which robot repos and paths are in scope; whether robot
+code (not just docs) may go into a home model's prompt; how slow is too slow
+for a board the crew is waiting on.

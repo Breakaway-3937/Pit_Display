@@ -1192,7 +1192,12 @@ toolbox (its MCP) and sink (`analysis.run`, `sync.push_queue`). No Qt in
 ## Team sync (`app/db/sync/`, `sync-hub/`, `home/`)
 
 Pit machines ⇄ **the hub at `sync.bh-stack.com`** (Worker + one Durable
-Object + R2) ⇄ the **home SQL Server, the master**. DATABASE.md "Sync" is
+Object + R2) ⇄ the **home SQL Server, the master**. **Home's infrastructure
+and its rules** (the pipeline VM, the Git mirror of every team repo, the home
+LLM; no cloud model at home, nothing inbound, server work taught and run by
+Brayden) are in `home/OPERATIONS.md` "What runs where" and "Home
+infrastructure". This repo is public: never put a home address, host or
+login here. DATABASE.md "Sync" is
 the contract (what syncs, the bookkeeping tables, the rules); the home side
 is not in this repo and is built from `home/HANDOFF.md`.
 
