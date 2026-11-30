@@ -1737,3 +1737,147 @@ as `uv run tools/csa_report.py` does on the pit.
 >   push queue empty, mirror at hub head.
 > * Not yet tested: a real `dslog` session. Home still holds none.
 
+
+## R21 · 2026-11-30 · From Brayden: the robot code, read by home's big model, reaching the pits · **Proposed: home asked to plan it back**
+
+**Why.** On 2026-11-30 Brayden said: "I want my models actually working on
+things to improve the analysis of the pit… and since it has the context of the
+home Git, it allows everyone to have knowledge of the code." The pit analysis
+knows only what a log shows. It doesn't know which motor is the shooter, that
+15 leads and 16 follows, or that the turret's supply limit is set to 40 A.
+So it infers pairs by correlation, shows every CAN name blank ("TalonFX 16"),
+and can't tell "at its configured limit" (normal) from "past it" (a problem).
+The code says all of it.
+
+**What home has now** (planned 2026-11-28 by a session on the home PC; both
+were answering on the LAN on 2026-11-30; specifics are in home's lab notes,
+never in this repo):
+
+* **A Git server (Forgejo LTS), LAN-only, with sign-in required.** Every hour
+  it pull-mirrors every Breakaway-3937 repo, including the robot code for
+  each season: `Breakaway-3937-2022` … `-2026` (2026: 14 Java files,
+  ~2,500 lines, CTRE Phoenix 6, AdvantageKit `Logger`). Each night a
+  `python-github-backup` archive also saves GitHub's issues, PRs, reviews,
+  releases and wikis as JSON: the reasoning behind the code.
+* **A home LLM, OpenAI-compatible, behind one router.** A large mixture-of-experts
+  model on the server (gpt-oss-120b class), which is slow at reading long
+  prompts but far stronger than the pits' Qwen3-8B, plus a faster lane on the
+  home PC's GPU when it's idle. Which model wins is still open: an evaluation
+  harness on real tasks decides, not a leaderboard.
+* **Rules (Brayden, 2026-11-28):** no cloud model, ever; nothing inbound to
+  the house; secrets only in the home vault and never in a prompt; a model
+  drafts and a person approves. The pits never call the Git server or the
+  LLM. Everything reaches them as hub rows.
+
+**Where it sits.** The pit model stays small and works offline at events.
+Home's model does the slow reading ahead of time, and the pits get the result
+through the hub:
+
+```
+robot repos (mirror) ─┐                        ┌─► pits: CAN names, primer, a lookup tool,
+GitHub archive (JSON) ┼─► home big model ─► code checks ─► hub rows ─┤    CSA tests
+home SQL Server logs ─┘   (overnight, slow)                          └─► pits: overnight notes, rated by the crew
+```
+
+### Part A: the robot map (home writes, pits pull)
+
+For every season's repo (2022–2026), home reads each commit that changes
+something about a device and writes **facts**: one subject (a CAN device by
+bus + id, or a logged signal key), one claim, and its source. Examples from
+the 2026 code: `TalonFX 15`: name "shooter lead", subsystem Shooter, stator
+limit 120 A, CounterClockwise_Positive (`Shooter.java:204,211`); `TalonFX 16`:
+follows 15 (`Shooter.java:42,215`); `TalonFX 12`: turret, supply limit 40 A
+(`Shooter.java:164`); `Constants.java:37–51` for the ids. A fact can also be
+a subsystem's intent in words ("the kicker feeds the shooter"), drawn from
+the code's comments and its PR discussion.
+
+* **Code decides, not the model.** Every fact cites `repo`, `path`, `line`
+  and `commit`, and home's checker opens that line at that commit and
+  requires it to contain the claim's literal (the id, the number, the enum).
+  A fact that fails is dropped, never fixed. Intent text has to cite the
+  comment or PR it came from.
+* **A rough timeline, because logs don't carry a Git SHA yet.** The
+  programmers are looking into logging one (AdvantageKit build constants).
+  Until then, each fact has a validity range `valid_from` .. `valid_to`
+  (commit times, UTC), and it only changes when the fact changes, so a
+  season has a handful of versions, not one per commit. A log uses the facts
+  valid at its start time (UTC, as `Reader.started` and the roboRIO name it).
+  The pit says it's rough: "code as of 2026-09-30 (commit abc1234, matched by
+  time)". When a SHA appears in a log's metadata, it wins over the time.
+* **Older seasons have no logs** (everything is 2026), so their maps are
+  context only. Ask the Pit can answer "how did the 2025 shooter work?", and
+  the researcher can compare seasons. They never feed a log's analysis.
+* **Shape: home-produced, pull-only tables**, like `tba_event` (in
+  `tables.APPLIED`, refused in home's `push.py`). Suggested:
+  `code_version` (uid `<repo>:<sha>`: repo, season, sha, branch,
+  committed_at, summary) and `code_fact` (uid
+  `<repo>:<subject>:<key>:<from sha>`: repo, season, subject_kind
+  `device`/`signal`/`subsystem`, bus, can_id, signal, key, value, unit,
+  text, path, line, from_sha, valid_from, valid_to). Rows are small and
+  well under the 256 KB cap. Home proposes the final columns, and the pit
+  adds them to DATABASE.md with migration `_v` + SPECS.
+
+### Part B: the overnight review (home's model, all night)
+
+Brayden: "I'd love for it to also have the ability to look through it
+passively and see what it can find. Since it's a much better model, I'm fine
+with it taking all night to find efficiencies." Each night (or whenever new
+logs or commits arrive), home's model reads the code, the archive and every
+2026 log in SQL Server through the same read-only tools as the pits (no
+free-form SQL, ever), and writes **notes**, each tying something in the code
+to something in the logs. Kinds of note, with real examples from the team's
+logs and code:
+
+* **Intent vs behaviour:** a configured limit never approached, or always
+  hit; a follower that doesn't track its lead; an inversion that disagrees
+  with the partner check.
+* **Noise with a source:** a console line printed over and over traced to
+  the line that prints it ("Indexer setState called with: FIRE", 1,165
+  times in qm17).
+* **Cost:** loop overruns and stalls tied to what runs in `periodic()`
+  (the Tracer epochs name the slow parts), or a dashboard publish every
+  loop.
+* **Config failures** (`Talon ID # failed config with error TxFailed`) traced
+  to the config call and its retries.
+* **What changed:** a behaviour that started at a commit, inside the
+  timeline's rough window.
+
+**Each note cites both sides,** and code checks both: the code line (as in
+Part A) and the log evidence, where every figure must equal a tool result
+(as in `checks.py`). A note is a draft for the programmers. Nothing is ever
+pushed to a robot repo; the mirror is pull-only. Notes reach the pits as
+home-produced rows (suggested `code_note`: uid, season, kind, title, claim,
+code cites, evidence JSON, created_at, model, prompt version). The crew rates
+them like findings (useful / not useful / wrong / acted on), and the ratings
+go home and steer the next night, like the playbook. How the ratings travel
+(`analysis_feedback` or a sibling) is decided when the pit side is built.
+
+### What the pit will build (after home's plan comes back)
+
+1. Pull `code_version` / `code_fact` / `code_note`, and DATABASE.md for each.
+2. CAN names: a device with no crew name shows the map's ("shooter
+   follower"). A crew name always wins. The CAN map panel shows the
+   source line.
+3. Analysis primer: only the facts for devices in this log's issues and
+   findings, under `_fit_primer`'s budget. A new read-only tool
+   `code_context(subject)` returns the facts valid at the log's time. The
+   checks accept its figures as evidence.
+4. CSA: tests from the code: at or past the configured limit; follower
+   expected (partners take the code's pairs before correlation).
+5. Ask the Pit: the facts and notes, for every season. Control → Analysis
+   gets an "Overnight" list of notes to rate. **Bump `PROMPT_VERSION`.**
+
+**Asked of home now: plan it back, don't build yet.** Reply under this
+request with: the final table columns; how the map is extracted (model +
+checker), with the cost per commit and per season; the overnight job's
+schedule, its toolbox and how a note is checked; what the evaluation harness
+needs before the big model's output reaches the pits; and anything here that
+doesn't fit home's rules. Brayden OKs the plan; then each side builds its
+half.
+
+**Check (once built):** for a 2026 log recorded on 2026-10-01, the pit's
+`code_context("TalonFX 16")` returns "follows 15" with
+`Shooter.java` cited at a commit dated no later than the log's start. Every
+`code_fact` row home has pushed passes home's line check when re-run. At
+least one `code_note` from a night's run shows on a pit with both cites, and
+its figures match a tool result on that pit.
