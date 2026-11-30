@@ -35,21 +35,63 @@ class DeviceRow:
 
 # ── The CAN-id → English name map ────────────────────────────────────────
 
+# What each kind of CAN device is, for the ones that don't report a motor.
+DEVICE_KINDS = {
+    "CANcoder": "CANcoder · magnetic encoder",
+    "Pigeon2": "Pigeon 2.0 · gyro",
+    "CANdle": "CANdle · LED controller",
+    "CANrange": "CANrange · distance sensor",
+    "CANdi": "CANdi · digital inputs",
+    "PowerDistributionHub": "Power Distribution Hub",
+}
+# ConnectedMotor's values, as a person says them (CTRE's MotorTypeValue).
+MOTOR_NAMES = {
+    "KrakenX60": "Kraken X60", "KrakenX44": "Kraken X44", "Falcon500": "Falcon 500",
+    "Minion": "Minion", "NEO": "NEO", "NEO550": "NEO 550", "Vortex": "NEO Vortex",
+    "CIM": "CIM", "MiniCIM": "Mini CIM", "Bag": "BAG", "775Pro": "775pro",
+}
+_NOT_A_MOTOR = {"", "Unknown", "Disabled", "None"}
+
+
+def motor_name(value: str) -> str:
+    """'KrakenX60_Integrated' → 'Kraken X60'; 'Minion_JST' → 'Minion'."""
+    base = str(value or "").split("_", 1)[0].strip()
+    return MOTOR_NAMES.get(base, base)
+
+
 def detected_hardware() -> dict[int, str]:
     """
-    device_id → the motor the robot reported, e.g. 'KrakenX60'.
+    device_id → the motor the robot reported, e.g. 'Kraken X60'.
 
-    Read from the most recent session's `ConnectedMotor` constant. The firmware
-    reports it as 'KrakenX60_Integrated'; the suffix is noise for a name column.
+    Each device's **own newest report** of its `ConnectedMotor` constant. It
+    used to be read from the newest session only, and every bus logs to its
+    own hoot (the CANivore's knows the drivetrain, the roboRIO's the shooter),
+    while an AdvantageKit log reports no motors at all: with one of those
+    imported last, every device showed nothing (2026-11-30). "Unknown" never
+    hides a real answer from another log.
     """
     rows = db.fetchall(
         """SELECT sc.device_id, sc.v_text
            FROM session_constant sc
            JOIN signal s ON s.id = sc.signal_id
+           JOIN log_session ls ON ls.id = sc.session_id
            WHERE s.name = 'ConnectedMotor' AND sc.v_text IS NOT NULL
-             AND sc.session_id = (SELECT MAX(session_id) FROM session_constant)""")
-    return {r["device_id"]: r["v_text"].replace("_Integrated", "").strip()
-            for r in rows}
+           ORDER BY ls.started_at, sc.session_id""")
+    out: dict[int, str] = {}
+    for r in rows:                       # oldest first: the newest real report wins
+        name = motor_name(r["v_text"])
+        if name not in _NOT_A_MOTOR or r["device_id"] not in out:
+            out[r["device_id"]] = name
+    return out
+
+
+def hardware_for(device_type: str, detected: dict[int, str], device_id: int) -> str:
+    """What the Detected column says: the motor a controller reported, else what
+    a sensor is. Empty only for a controller that has never reported one."""
+    motor = detected.get(device_id, "")
+    if motor and motor not in _NOT_A_MOTOR:
+        return motor
+    return DEVICE_KINDS.get(device_type, motor)
 
 
 def devices() -> list[DeviceRow]:
@@ -66,7 +108,7 @@ def devices() -> list[DeviceRow]:
     return [
         DeviceRow(r["id"], r["device_type"], r["can_id"],
                   r["label"] or "", r["subsystem"] or "",
-                  detected.get(r["id"], ""))
+                  hardware_for(r["device_type"], detected, r["id"]))
         for r in db.fetchall(
             "SELECT * FROM device WHERE can_id >= 0 ORDER BY device_type, can_id")
     ]

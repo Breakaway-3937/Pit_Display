@@ -581,9 +581,12 @@ class RobotLogPanel(QWidget):
                 det.setFont(mono_font())
                 if not dv.detected:
                     det.setForeground(Qt.GlobalColor.gray)
-                    det.setToolTip("This device type does not report a motor.")
+                    det.setToolTip("No log has reported which motor this controller drives yet.")
+                elif dv.device_type in repo.DEVICE_KINDS:
+                    det.setToolTip("A sensor: what this kind of device is.")
                 else:
-                    det.setToolTip("Reported by the controller via ConnectedMotor.")
+                    det.setToolTip("The motor this controller reported in its newest log "
+                                   "(ConnectedMotor).")
                 self._table.setItem(r, _COL_DETECTED, det)
 
                 # Unnamed by the crew: the robot code's name, greyed (R21).

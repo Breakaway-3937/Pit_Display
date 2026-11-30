@@ -1989,6 +1989,18 @@ def code_section(uid: str) -> None:
           and named["OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot"]
           == ("CANivore", "hoot:06C94CC63353385320202034153103FF"), str(named))
 
+    from app.robot import repository
+    from app.db import db as _db
+    rows = {(d.device_type, d.can_id): d.detected for d in repository.devices()}
+    reported = {r[0] for r in _db.fetchall(
+        """SELECT DISTINCT d.can_id FROM session_constant sc
+           JOIN signal s ON s.id = sc.signal_id JOIN device d ON d.id = sc.device_id
+           WHERE s.name = 'ConnectedMotor' AND d.device_type = 'TalonFX'""")}
+    motors = [v for (t, cid), v in rows.items() if t == "TalonFX" and cid in reported]
+    check("CAN map: every TalonFX shows its motor though a log without motors was imported "
+          "last, and sensors say what they are",
+          motors and all(m.startswith(("Kraken", "Falcon", "Minion")) for m in motors)
+          and rows.get(("Pigeon2", 25), "").startswith("Pigeon"), str(rows)[:300])
     from app.robot.naming import parse_log_name
     pre = parse_log_name("OMB_Q16_rio_2026-10-01_19-11-14.hoot")
     cv = parse_log_name("OMB_Q1_06C94CC63353385320202034153103FF_2026-10-01_19-11-14.hoot")
