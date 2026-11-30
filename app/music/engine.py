@@ -415,9 +415,26 @@ def make_engine() -> "MusicEngine":
             "playback and the equaliser."
         )
     try:
-        return VLCEngine()
+        engine = VLCEngine()
     except Exception as exc:
         return NullEngine(f"libVLC failed to start: {exc}")
+    _warm_plugin_cache()
+    return engine
+
+
+def _warm_plugin_cache() -> None:
+    """No plugin cache beside the bundled libVLC (a fresh install): build it in
+    the background, so the next start reads one file instead of opening every
+    plugin (`vlc_cache.py`). Never in the way of this start."""
+    plugins = os.environ.get("PYTHON_VLC_MODULE_PATH")
+    if sys.platform != "win32" or not plugins:
+        return
+    try:
+        from pathlib import Path
+        from app.music import vlc_cache
+        vlc_cache.build_in_background(Path(plugins).parent)
+    except Exception:
+        pass
 
 
 def band_frequencies() -> list[float]:

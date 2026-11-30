@@ -84,7 +84,7 @@ diagnostics.json
 robot_logs/
 # Synced team files (app/db/sync/docs.py FILE_ROOTS): songs, judges artwork,
 # the CAD model. Only the CAD subsystem map is source.
-music/
+/music/
 assets/judges_slides/
 assets/cad/*
 !assets/cad/subsystems.json

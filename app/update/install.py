@@ -275,6 +275,20 @@ def stage(zip_path: Path, version: str,
                 progress(f"Unpacking {i:,} of {total:,} files", i / total)
 
     staging.rename(final)
+    # libVLC's plugin cache, built on these very files before they go live, so
+    # the first start of this version doesn't open all 363 plugins (a cache
+    # made in CI would be stale: unpacking resets every file's time). Best
+    # effort: without it music still works, just slower to start, and the
+    # app builds it itself.
+    try:
+        from app.music import vlc_cache
+        vlc_dir = vlc_cache.find_vlc_dir(final)
+        if vlc_dir is not None and not vlc_cache.has_cache(vlc_dir):
+            if progress:
+                progress("Preparing the music player", 1.0)
+            vlc_cache.build(vlc_dir)
+    except Exception:
+        pass
     return final
 
 

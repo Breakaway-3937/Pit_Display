@@ -278,6 +278,10 @@ def _check_audio() -> Result:
         from pathlib import Path
         count = len(list(Path(plugins).rglob("*.dll")))
         lines.append(f"plugins     {count} in {plugins}")
+        from app.music import vlc_cache
+        lines.append("plugin cache " + ("present: music starts fast" if vlc_cache.has_cache(
+            Path(plugins).parent) else "not built yet: this start opens every plugin "
+            "(the app builds it in the background)"))
         if count == 0:
             # Loads, returns an Instance, and is silent on every play().
             return Result("audio", True,

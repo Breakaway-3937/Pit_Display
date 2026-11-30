@@ -20,7 +20,7 @@ has no audio, which is exactly the behaviour that existed before.
 
 **What is taken out of the official zip**, and nothing else:
 
-    libvlc.dll  libvlccore.dll  plugins/  + the licence files
+    libvlc.dll  libvlccore.dll  vlc-cache-gen.exe  plugins/  + the licence files
 
 `plugins/` is the part that is easy to leave behind and produces the most
 confusing failure: `libvlc.dll` loads, `Instance()` returns an object, and
@@ -67,7 +67,9 @@ BASE = f"https://download.videolan.org/pub/videolan/vlc/{VERSION}/win64"
 ARCHIVE = f"vlc-{VERSION}-win64.zip"
 
 # Everything the app needs, as paths *inside* the zip's `vlc-<version>/` folder.
-WANTED_FILES = ("libvlc.dll", "libvlccore.dll")
+# vlc-cache-gen.exe builds the plugin cache on each pit (app/music/vlc_cache.py):
+# without it every start opens all 363 plugin DLLs.
+WANTED_FILES = ("libvlc.dll", "libvlccore.dll", "vlc-cache-gen.exe")
 WANTED_TREES = ("plugins",)
 # LGPL and GPL both require the licence to travel with the binary.
 LICENCE_PREFIXES = ("COPYING", "AUTHORS", "THANKS", "NEWS")
@@ -145,7 +147,8 @@ def main() -> int:
                     help="re-fetch even if vlc/ already looks complete")
     args = ap.parse_args()
 
-    if (DEST / "libvlc.dll").exists() and (DEST / "plugins").is_dir() and not args.force:
+    if (DEST / "libvlc.dll").exists() and (DEST / "plugins").is_dir() \
+            and (DEST / "vlc-cache-gen.exe").exists() and not args.force:
         print(f"vlc/ already has a runtime — {DEST}\nUse --force to replace it.")
         return 0
 

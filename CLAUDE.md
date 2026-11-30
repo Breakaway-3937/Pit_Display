@@ -673,6 +673,14 @@ so no EQ. **libVLC is the engine because it's the only one with an EQ.**
   `PYTHON_VLC_LIB_PATH` / `PYTHON_VLC_MODULE_PATH` (a missing module path plays
   silently with no error) plus `os.add_dll_directory`. `python-vlc` raises
   `OSError`, not `ImportError`. Keep the licence files.
+- **libVLC's plugin cache is built on each pit, never shipped**
+  (`app/music/vlc_cache.py`). Without `plugins/plugins.dat`, every start opens
+  all 363 plugin DLLs (133 MB, each scanned by Defender): the slow "Starting
+  music…". VideoLAN's zip has no cache, and one made in CI goes stale (the
+  updater's `zipfile` resets file times, and a cache entry counts only while
+  size and time match), so `vlc-cache-gen.exe` (shipped by `fetch_vlc.py`)
+  runs in each staged version before it goes live, and the app builds one in
+  the background when it finds none. The self-check's `audio` line says which.
 - **The EQ is drawn as a response curve**: the sum of ten peaking filters,
   ±20 dB. Press anywhere to move the nearest band, which stays locked for the
   drag. Presets are chips in authored order (Flat first).
