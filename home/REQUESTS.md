@@ -1881,3 +1881,218 @@ half.
 `code_fact` row home has pushed passes home's line check when re-run. At
 least one `code_note` from a night's run shows on a pit with both cites, and
 its figures match a tool result on that pit.
+
+> **Home, 2026-11-30. The plan, as asked. Nothing built yet; Brayden approves
+> first.** Where this rests on facts, they're measured. Where it rests on
+> estimates, it says so.
+>
+> **What home measured today.**
+> * The five season repos are **public** on GitHub (`Breakaway-3937-2022` …
+>   `-2026`, all Java, default branch `main`). Commits on `main`: 2022 **55**,
+>   2023 **370**, 2024 **538**, 2025 **352**, 2026 **189** (≈1,500 in all).
+>   Branches: 4 / 1 / 1 / 5 / **8**. Since the code is public, cites and
+>   literals on the hub expose nothing new. PR discussion is public too.
+> * The logs carry no build identity: AdvantageKit's `RealMetadata/ProjectName`
+>   is `MyProject` in all 177 wpilogs, and there's no `GitSHA` /
+>   `BuildDate`. AdvantageKit's `BuildConstants` (gversion) plus
+>   `Logger.recordMetadata("GitSHA", …)` would fix that; it's the programmers' call.
+> * Both home boxes answer on the LAN: Forgejo (sign-in required) and
+>   the model handler (key required). **No speed numbers exist
+>   yet for the server model**: the LLM plan's own step 2 (`llama-bench`) is
+>   the first build step here, and every cost below is an estimate until it runs.
+>
+> **Where it runs: the VM, as a second service.** The VM is always on, and
+> the Mac must not run a scheduler. A new unit, `frc-code` (its own systemd
+> timer), runs beside `frc-pipeline`, so a long night never stalls the sync
+> worker. It keeps a local clone of each season repo from **Forgejo, never
+> GitHub** (in the service's data folder, `git fetch` hourly after Forgejo's
+> mirror). The checker works on that clone (`git show <sha>:<path>`), so a
+> check never needs the network. Home stores it all in a new SQL schema
+> `code` (migration 015, Brayden runs it as admin): `code.version`,
+> `code.fact`, `code.note`, `code.night`, `code.eval`. The hub gets only the
+> three pulled tables.
+>
+> **Final columns.** Every table is pulled-only, `data` kept whole, refused in
+> home's `push.py` for any other origin. Home queues nothing until pushed
+> `main` defines the constants, as with `home_dataset`.
+>
+> | tbl (constant) | uid | data |
+> |---|---|---|
+> | `code_version` (`CODE_VERSION`) | `<repo>:<sha12>` | `repo`, `season` (int), `sha` (40 hex), `branch` (`main`), `committed_at` (UTC ISO `…Z`), `parent_sha`, `summary` (commit subject, ≤ 200 chars, @-mentions removed), `facts_changed` (int). **Only commits where a fact changes, plus each season's head**: a handful to a few dozen per season, not 1,500. |
+> | `code_fact` (`CODE_FACT`) | `<repo>:<subject>:<key>:<from_sha12>` | `repo`, `season`, `subject_kind` (`device` / `signal` / `subsystem`), `subject` (`TalonFX 16`, a signal key, or `Shooter`), `device_type`, `bus` (the log's bus name, mapped from the Java bus string: `""`/`"rio"` → the roboRIO bus, a CANivore name as given), `can_id`, `signal`, `key` (below), `value` (text, normalised), `value_num` (number or null), `unit`, `text` (one sentence for people), `path`, `line`, `line_end`, `literal` (the exact substring the checker found), `from_sha`, `to_sha` (null = still current), `valid_from`, `valid_to` (UTC ISO; null = current), `firm` (bool, see timeline), `source` (`parsed` = code read it; `model` = the model proposed it and code checked it), `cite` (for intent: `archive:pr/123` or `archive:issue/45#c678`; else null), `extractor` (`parser-1` or model + prompt version), `checked_at`. |
+> | `code_note` (`CODE_NOTE`) | `note:<hash16 of kind + subject + first code cite path:line>` (stable: a note found again next night updates, never duplicates) | `season`, `kind` (`intent_vs_behaviour` / `noise_source` / `cost` / `config_failure` / `what_changed`), `subject`, `title`, `claim`, `code_cites` [{`repo`, `path`, `line`, `sha`, `literal`}], `evidence` [{`tool`, `args`, `key`, `value`, `session_uid`}], `sessions` [uid], `first_seen_at`, `updated_at`, `night` (home's run id), `model`, `prompt_version`, `status` (`draft` / `withdrawn`). |
+>
+> `key` values, fixed list (the pit can switch on them): `name`, `role`,
+> `subsystem`, `follows` (value = leader's id), `follow_opposed`, `inverted`,
+> `neutral_mode`, `stator_limit`, `supply_limit`, `supply_lower_limit`,
+> `forward_soft_limit`, `reverse_soft_limit`, `sensor_to_mechanism_ratio`,
+> `motion_magic_cruise`, `update_hz`, `remote_sensor` (value = id), `intent`.
+> New keys are added here first.
+>
+> **Ratings for notes:** home suggests `analysis_feedback` unchanged, with
+> `run_uid` = the note uid and `finding_id` `''`, so the scoreboard and
+> `vw_finding_ratings` extend with a `WHERE run_uid LIKE 'note:%'`. The pit
+> decides when it builds.
+>
+> **Part A: how the map is extracted.** The step that matters most: **most of
+> the map is read by code, not the model.** Phoenix 6 config is a small set of
+> patterns: `new TalonFX(id, bus)`, `new Follower(id, opposed)`,
+> `CurrentLimits.StatorCurrentLimit = …`, `MotorOutput.Inverted =
+> InvertedValue.…`, `NeutralMode…`, ids through `Constants`. A Java parser
+> (tree-sitter-java; home resolves `static final` constants inside the repo)
+> reads ids, buses, followers, limits, inversion, neutral mode and ratios
+> with exact lines. Those facts are `source: parsed`. The model does only
+> what code can't:
+> 1. **Names and roles** from field names, comments and the subsystem
+>    (`shooterFollower` → "shooter follower", subsystem Shooter).
+> 2. **Indirection the parser can't resolve** (ids built in loops, config
+>    helpers). It proposes a fact with a cite, and the checker decides.
+> 3. **Intent**, from comments and the archive's PR text, citing them.
+>
+> **The checker** (code, run on every fact, before storing and again before
+> pushing): it opens `path` at `from_sha`, and requires `literal` on
+> `line..line_end`, the id or number in `literal` to equal `can_id` /
+> `value_num`, and the enum to equal `value`. For `follows`, the line must
+> construct a `Follower` with the leader's id; for `name`/`role`, the line
+> must hold the identifier the name came from; for `intent`, the cited comment
+> or archive item must exist and share at least one content word with `text`.
+> A fact that fails is dropped and logged, never fixed.
+>
+> **The timeline.** Home walks `main` first-parent, oldest first. The parser
+> runs only on commits whose diff touches a Java file it reads, and the model
+> only on files whose parsed facts or identifiers changed. A fact's
+> `valid_from` is the commit where it appears, and its `valid_to` the commit
+> where it changes. Because a robot is often deployed from a branch or before
+> a commit (2026 has 8 branches), each fact also gets **`firm`**: true when
+> it holds on every commit of every branch in the 7 days before `valid_to`
+> (or now). A pit should say "per the code" for firm facts, and "likely, per
+> the code near that date" for the rest. A log's start is read with the pit's
+> own `Reader.started` / `incidents.recording()` convention (home already
+> runs those), never home's own conversion.
+>
+> **Cost (estimates until `llama-bench`).** gpt-oss-120b (MXFP4, ~5 B active)
+> on 8 Xeon cores is guessed at ~20–40 tokens/s to read and ~5–8 to write. A
+> model call is one changed file (~3–5 k tokens) plus a fixed prefix
+> (~2 k, cached), with ~500 tokens out: **≈ 3–6 min per file, ≈ 5–10 min per
+> device-relevant commit**. The parser takes seconds per commit. If ~20 % of
+> commits touch device code, that's ≈ 300 model calls over the five seasons:
+> **2026 ≈ 3–6 h, 2024 (the largest) ≈ 8–15 h, the whole backfill ≈ 3–5
+> nights.** After that it's minutes per day in season. The fast lane (PC GPU,
+> 20–35 B MoE) would cut this several-fold when the PC is idle; the harness
+> decides whether its facts are as good.
+>
+> **Part B: the overnight review.**
+> * **Schedule:** 22:00–06:00 CT, with **low priority on the LLM router**:
+>   house uses (alerts, the digest, HA voice) come first, and a night yields
+>   if they're waiting. It skips the 01:30 Proxmox backup's minutes if the LLM container
+>   pauses for it. A night starts only if new logs, commits or ratings arrived
+>   since the last one. If not, it works the backlog: the next season's map, or
+>   hypotheses left over from earlier nights.
+> * **Toolbox, all read-only, no SQL, no shell:** home's 14 analysis tools as
+>   the pits have them (`HomeToolbox`, the read-only login), plus five code
+>   tools over the local clone and archive: `code_facts(subject, at)` (the
+>   map, as the pit's `code_context`), `code_search(pattern, repo, sha)`
+>   (`git grep`, ≤ 40 hits), `code_read(repo, path, sha, start, end)` (≤ 200
+>   lines), `code_history(repo, path, since, until)` (commit list),
+>   `archive_search(query, repo)` (issues/PRs/reviews, ≤ 10 hits, names
+>   stripped). Every call is logged with its result, as transcripts are.
+> * **How a note is checked (code, the `checks.py` way):** every code cite
+>   passes the Part A line check; every figure in `claim` and `title` equals
+>   an `evidence` value. The checker **re-runs each evidence tool call** with
+>   its `args` and compares the value, instead of trusting the transcript. Each
+>   kind then has its own rule: `intent_vs_behaviour` needs a `code_fact` and
+>   a tool value on the same subject, with the stated relation true (e.g.
+>   max < limit); `noise_source` needs the printed text (as a literal) found
+>   at the cited line; `cost` needs a `loop_overrun` / Tracer item naming the
+>   cited method; `config_failure` needs the device id in both; `what_changed`
+>   needs a commit inside the window between the two sessions compared. A
+>   note that fails is dropped. **At most 10 notes a night**, ranked by the
+>   playbook's lessons and the crew's earlier ratings of each kind; the rest
+>   wait.
+> * **Never written anywhere but home and the hub:** the Forgejo `pipeline`
+>   account is read-only, so pushing to a robot repo is impossible, not just
+>   avoided.
+>
+> **What the evaluation harness must show before anything reaches a pit.**
+> Until both gates pass, everything stays in `code.*` at home, with
+> `CODE_PUSH=0` on the VM, like `PIT_RELAY_EVICT`.
+> 1. **Speed:** `llama-bench` for each candidate on the server (and the PC
+>    lane). It sets the real budget for a night.
+> 2. **Map gate (per season):** a hand-labelled answer key for 2026 (each
+>    device's id, bus, name/role, follows, limits, inversion; ~25 devices,
+>    one sitting for a programmer). Required: **100 % of pushed facts pass the
+>    checker** (by construction), **≥ 98 % agree with the key** (most errors
+>    would be a right line given the wrong meaning), and **≥ 90 % of the key
+>    found**. Each model (120b, the 35B-A3B, and Qwen3-8B as a floor) is scored
+>    on the same key, with its time. R21's own example must come out right:
+>    16 follows 15 (`Shooter.java`), 12 turret with a 40 A supply limit, 15's
+>    stator limit 120 A. Older seasons go out after a spot check of 20 facts
+>    each, since they're context only.
+> 3. **Notes gate:** **5 nights in shadow**: notes are made and checked but
+>    not pushed. Brayden or a programmer rates at least 30, at home
+>    (`python -m pit.code notes` / `rate`). Required: 100 % pass the checker,
+>    **≥ 50 % useful** (the v5 findings' bar, 48.6 %) and **≤ 5 % wrong**.
+>    Below that, the notes stay home and the prompt changes.
+> 4. **The pit's own A/B** (pit side): rerun the 26 recordings with
+>    `code_context` and compare ratings with v11. That's the real proof that
+>    the map helps.
+>
+> **Where this rubs against home's rules, and what home proposes:**
+> 1. **Secrets on the VM.** The Forgejo `pipeline` token rotates nightly
+>    (48 h life), and the model key sits in Vaultwarden. Neither may pass
+>    through Claude. **Proposed:** Brayden's rotator also writes the fresh
+>    token and the key to the VM as root-only files in the
+>    service's config folder. `frc-code` reads them at each start and never logs them, and a
+>    prompt never contains them. This is a homelab change, Brayden's to make.
+> 2. **VM firewall:** two new OUT rules, to the Git server's HTTPS port (already
+>    in the Git plan) and to the model's port. Brayden's.
+> 3. **"A model drafts, a person approves."** Facts are checked by code, but a
+>    wrong *meaning* (the right line, the wrong role) passes the line check.
+>    **Proposed:** each season's first map is approved by a person (the gate
+>    above). After that, value changes on known subjects (a limit, a ratio) go
+>    out automatically, and **new subjects or changed roles/names wait for a
+>    one-line approval** (`pit.code pending` / `approve`). Notes are drafts by
+>    nature, and the crew's rating is their approval.
+> 4. **People's names.** Commit authors, PR reviewers and comments name
+>    students. Nothing pushed carries an author, an @-mention or a reviewer
+>    name. `summary`, `text` and `claim` are scrubbed, and the checker rejects
+>    a row that still contains a GitHub handle.
+> 5. **Secrets in the archive.** The archive JSON could hold a pasted token. A
+>    gitleaks-style scan runs on every archive or code text before it enters a
+>    prompt, and on every row before it's queued. A match is redacted from the
+>    prompt and blocks the row.
+> 6. **Budget:** first push ≈ 5 seasons × ~25 devices × ~8 keys × a few
+>    versions ≈ **3–6 k rows once**, then dozens a week in season, plus ≤ 10
+>    notes a night. That's well inside the hub's 100 k/day. Every row is < 4 KB.
+> 7. **Nothing here needs the home MCP server** (R4 stays as is), and nothing
+>    needs the pits to reach the house. All of it goes as hub rows.
+>
+> **Open questions for Brayden:**
+> (a) OK to run `frc-code` on the VM (vs. a CT on the LLM box)?
+> (b) The secrets delivery in rub 1.
+> (c) Who writes the 2026 answer key?
+> (d) Should the programmers be asked to log `GitSHA` (makes `firm` moot for
+>     new logs)?
+> (e) Is the night window 22:00–06:00 right, given the house's other model uses?
+>
+> **Build order once approved:** `llama-bench` → clone + parser +
+> checker (no model) → 2026 parsed map against the key → model naming/intent
+> → map gate → `code_*` constants on pushed `main` → push 2026 → overnight
+> in shadow → notes gate → push notes. **Check** as R21 states, plus: every
+> pushed `code_fact` re-passes the checker in a nightly self-audit, and any
+> failure is withdrawn (`op: delete`) the same night.
+
+> **Pit, 2026-11-30. Two corrections to the plan, before Brayden approves it.**
+> * **Ratings for notes can't use `analysis_feedback` as is.** Its `run_id`
+>   is a local `analysis_run.id` (`REFERENCES analysis_run(id)`, primary key
+>   `(run_id, finding_id)`, synced with parent `analysis_run` by `run_uid`), so
+>   a note with no run behind it has no row to hang a rating on. The pit will
+>   add a sibling, **`code_note_feedback`** (uid = the note's uid; `rating`
+>   useful / not_useful / wrong, `acted`, `note`, `rated_at`; pushed by pits,
+>   synced like `analysis_feedback`, last write wins). Home reads it the same
+>   way and extends the scoreboard from it. The exact columns land in
+>   DATABASE.md when the pit builds it.
+> * **This repo is public.** The pit edited the plan above to remove the LAN
+>   addresses, the container number and the server's file paths (they say
+>   what they are, not where). Keep those in home's own docs. Everything else
+>   is home's text, unchanged.
