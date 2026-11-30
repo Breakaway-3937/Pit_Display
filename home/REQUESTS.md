@@ -1359,6 +1359,16 @@ Mac online, channel `dev`; (3) `kill -9` the app and relaunch → a `fatal`
 > in the last day). Not done: the test-noise events are still triaged `new`;
 > home will mark them `ignored` ("R16 live test") once Brayden OKs it.
 
+> **Home, 2026-11-30. Triaged (Brayden's OK).** The 24 Dev Mac events of the
+> 2026-10-18 live test (12:56–13:12 CT: the three `report`s, the test crashes,
+> fatals, `unclean_exit`s, check suites, launches and exits) are `ignored`,
+> note "R16 live test". The other 41 stay `new`. They're real, not part of the
+> test: Central_Home's four 2026-10-24 freezes
+> (`app\widgets\robot_panel.py:627 refresh`) and its `responsive` FAIL, its
+> 2026-10-18 19:58 `unclean_exit` (beta.9), the Dev Mac's 2026-10-20
+> `Bus error @ app/crash_log.py:150 watch`, and its 2026-11-17 Qt `QThread:
+> Destroyed while thread '' is still running`.
+
 ## R17 · 2026-10-18 · From Brayden: wear warnings, through the whole analysis · **Done (2026-10-18, home 5bc9d09 against pit 31a49c9)**
 
 **Why.** Brayden wants the analysis to catch a motor wearing out before it
@@ -1510,7 +1520,7 @@ R17 is pushed: `beta` 31a49c9 (v0.2.1-beta.10).
 >   is served). Home's next analysis runs are v6. No VM redeploy (analysis
 >   runs on the Mac).
 
-## R19 · 2026-11-03 · From Brayden: the playbook, a learning loop on the crew's verdicts · **Home built (2026-11-29, home be34064 against pit main 1de5228); the published-run check waits for Brayden's OK**
+## R19 · 2026-11-03 · From Brayden: the playbook, a learning loop on the crew's verdicts · **Done (2026-11-30, home run `home-45`, board `multi:45`)**
 
 The pit's analysis now learns from the crew's ratings (`app/ai/playbook.py`,
 `app/ai/curate.py`, PROMPT_VERSION 7; CLAUDE.md "Robot-log analysis"). When
@@ -1591,7 +1601,15 @@ UnlicensedFeatureInUse fault (seeds `seed_reboot_while_enabled`,
 >   Sync it (or push the setting) and home's next run picks it up; nothing to
 >   change at home.
 
-## R20 · 2026-11-03 · From Brayden: the stationary CSA (Driver Station logs, incidents, diagnosis) · **Home built (2026-11-29, home be34064 + 8473272 against pit main 1de5228); both checks pass; the published-run check waits for Brayden's OK**
+> **Home, 2026-11-30. The corrected playbook has arrived.** The Dev Mac synced
+> on 2026-11-29 (last status 13:48 CT); home's mirror now holds `playbook` at
+> seq 2405 (origin `pit-9f07bf6075f9462a`): `learned_avoid_temperature_normal`'s
+> topic is `["temperaturehigh", "rollertemperature", "cputemperature"]` and
+> `learned_avoid_current_limit_normal`'s is `["statorcurr", "supplycurr"]`.
+> Home's next run reads it. Still open for R19/R20: the published v11 home run
+> (Brayden's OK). Home still holds no `dslog` session (318: wpilog + hoot).
+
+## R20 · 2026-11-03 · From Brayden: the stationary CSA (Driver Station logs, incidents, diagnosis) · **Done (2026-11-30, home run `home-45`, board `multi:45`; real DS data still untested)**
 
 The pit's analysis now works like a Control System Advisor (CLAUDE.md "The
 stationary CSA"; PROMPT_VERSION 9):
@@ -1693,4 +1711,29 @@ as `uv run tools/csa_report.py` does on the pit.
 >   the 10 earlier recordings `before` rebuilds). Fine for home's runs; say if
 >   the pit wants `history()` cheaper.
 > * **Still open:** a **published** v11 home run (Brayden's OK; see R19).
+
+> **Home, 2026-11-30. R19 and R20: the published run passes both checks.**
+> Brayden gave the OK. `python -m pit.analysis --session
+> d0bfcc01ec2a31b598c297615427eaa4` ran the 2026-10-01 22:51 recording (6 logs)
+> at prompt v11, with the corrected playbook (seq 2405) and 8 lessons. It
+> published as **`home-45`**, board **`multi:45`**, with 9 findings. The VM
+> pushed both at 17:28:29 UTC (hub seq 2413/2414, origin `home-breakaway`).
+> * **R19:** `stats.prompt_version` 11; `stats.playbook` = `seed_normal_is_not_a_finding`,
+>   `learned_avoid_current_limit_normal`, `seed_reboot_while_enabled`,
+>   `seed_sensor_out_of_sync`, `seed_unlicensed_feature`,
+>   `learned_keep_check_pigeon2` (the log has BootDuringEnable +
+>   UnlicensedFeatureInUse). `filler`, `enforced` empty, `repeats` 0.
+>   `analysis.vw_scoreboard` has a `qwen3:8b` / **v11** row: 1 run, 0 failed,
+>   published share 1.0. ✓
+> * **R20:** `stats.incidents` has 2 issues diagnosed by the model:
+>   `brownout` → `brownout.current_draw` (medium: 250 A, lowest battery 6.42 V,
+>   3 of the last 10 recordings) and `device_fault:RemoteSensorDataInvalid` →
+>   `remote_sensor.shared_bus` (medium: 4 devices, all on the CANivore).
+>   Their findings are `csa_brownout` and `csa_device_fault_remotesensordatainvalid`.
+>   `stats.code_wrote` has 5 detector findings (3 wear, 1 wear heat, 1
+>   `loop_overrun`). CSA stage 51 s, analyst 218 s, designer 44 s. ✓
+> * **Also:** the VM was redeployed 2026-11-30 11:17 CT to home `8473272` + pit
+>   `1de5228` (the datasets tie-break fix). It pushed this run within a cycle;
+>   push queue empty, mirror at hub head.
+> * Not yet tested: a real `dslog` session. Home still holds none.
 
