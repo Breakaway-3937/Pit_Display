@@ -11,7 +11,8 @@ name: Security checks
 #   codeql         GitHub's code analysis: Python, the two TypeScript Workers,
 #                  and these workflow files.
 #   dependencies   known vulnerabilities in the locked Python packages (pip-audit
-#                  on uv.lock) and in both Workers' npm lockfiles.
+#                  on uv.lock) and in every npm lockfile (both Workers,
+#                  the CAD optimizer).
 #   workflows      zizmor: injection, over-broad permissions and unsafe triggers
 #                  in .github/workflows.
 #   python-sast    Bandit: risky Python patterns (shell=True, pickle, weak hashes).
@@ -126,6 +127,10 @@ jobs:
       - name: npm audit (sync-hub)
         working-directory: sync-hub
         if: ${{ hashFiles('sync-hub/package-lock.json') != '' }}
+        run: npm audit --package-lock-only --audit-level=moderate
+
+      - name: npm audit (tools/cad_optimize)
+        working-directory: tools/cad_optimize
         run: npm audit --package-lock-only --audit-level=moderate
 
   workflows:

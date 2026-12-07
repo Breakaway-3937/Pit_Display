@@ -21,3 +21,12 @@ updates:
     schedule: { interval: weekly, day: monday }
     groups:
       workers: { patterns: ["*"] }
+
+  # The CAD optimizer's glTF tools (tools/cad_optimize.py). Keep the three
+  # @gltf-transform packages on one version: functions on a newer core than
+  # the script's NodeIO puts two copies of core in node_modules.
+  - package-ecosystem: npm
+    directory: /tools/cad_optimize
+    schedule: { interval: weekly, day: monday }
+    groups:
+      cad-optimize: { patterns: ["*"] }
